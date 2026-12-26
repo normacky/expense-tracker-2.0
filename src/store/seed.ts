@@ -50,7 +50,7 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     id: newId(), name, kind, joint, openingCents, openingDate, sortOrder: 0, archived: false,
   });
   const bank = account('Bank account', 'bank', 380000);
-  const joint = account('Joint account', 'bank', 250000, true);
+  const joint = account('Joint account', 'bank', 380000, true);
   const cash = account('Cash', 'cash', 8000);
   const card = account('Credit card', 'card', -21050);
   const broker = account('Brokerage', 'investment', 1500000);

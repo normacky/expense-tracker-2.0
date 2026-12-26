@@ -13,6 +13,9 @@
  *    A card's starting debt is a minus amount, so it lowers "Left to assign".
  *
  * 2. Assigning moves money from "Left to assign" into a bucket.
+ *    Money that a LATER month has already assigned is not shown as free in
+ *    an earlier month. So planning next month ahead of time can never let
+ *    the same dollar be given two jobs.
  *
  * 3. Spending draws a bucket down.
  *
@@ -55,8 +58,10 @@ export interface BucketMonth {
 /** The whole plan for one month. */
 export interface MonthBudget {
   month: string;
-  /** Money in everyday accounts that has no job yet. */
+  /** Money in everyday accounts that has no job yet, in this month or any later one. */
   leftToAssignCents: number;
+  /** Money that is free this month but that a later month has already assigned. */
+  heldForLaterCents: number;
   /** Total set aside across all buckets this month. */
   assignedCents: number;
   /** Total spent across all buckets this month. */
@@ -125,17 +130,23 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
   let inflowToDate = 0; // all money that ever entered the budget, up to this month
   let assignedToDate = 0; // all money ever given a job, up to this month
   let incomeThisMonth = 0;
+  // For each LATER month: money in minus money assigned. Used for rule 2's second half.
+  const laterChange = new Map<string, number>();
 
   // Rule 1: starting balances of everyday accounts.
   for (const account of ledger.accounts) {
-    if (isInBudget(account) && monthOf(account.openingDate) <= month) {
-      inflowToDate += account.openingCents;
-    }
+    if (!isInBudget(account)) continue;
+    const openingMonth = monthOf(account.openingDate);
+    if (openingMonth <= month) inflowToDate += account.openingCents;
+    else add(laterChange, openingMonth, account.openingCents);
   }
 
   // Rule 2: what was set aside.
   for (const assignment of ledger.assignments) {
-    if (assignment.month > month) continue;
+    if (assignment.month > month) {
+      add(laterChange, assignment.month, -assignment.cents);
+      continue;
+    }
     assignedToDate += assignment.cents;
     if (assignment.month === month) add(assigned, assignment.bucketId, assignment.cents);
     else add(carried, assignment.bucketId, assignment.cents);
@@ -144,8 +155,11 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
   // Rules 1, 3, 5, 6: what happened.
   for (const txn of ledger.txns) {
     const txnMonth = monthOf(txn.date);
-    if (txnMonth > month) continue;
     const effect = budgetEffect(txn, accounts);
+    if (txnMonth > month) {
+      if (effect.kind === 'inflow') add(laterChange, txnMonth, effect.cents);
+      continue;
+    }
     if (effect.kind === 'spend') {
       if (txnMonth === month) add(spent, effect.bucketId, effect.cents);
       else add(carried, effect.bucketId, -effect.cents);
@@ -182,9 +196,20 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
     }
   }
 
+  // Rule 2, second half. Walk forward through the later months. The money
+  // that is truly free now is the LOWEST point the running total reaches.
+  const freeThisMonth = inflowToDate - assignedToDate;
+  let running = freeThisMonth;
+  let lowest = freeThisMonth;
+  for (const laterMonth of [...laterChange.keys()].sort()) {
+    running += laterChange.get(laterMonth) ?? 0;
+    if (running < lowest) lowest = running;
+  }
+
   return {
     month,
-    leftToAssignCents: inflowToDate - assignedToDate,
+    leftToAssignCents: lowest,
+    heldForLaterCents: freeThisMonth - lowest,
     assignedCents: assignedTotal,
     spentCents: spentTotal,
     incomeCents: incomeThisMonth,

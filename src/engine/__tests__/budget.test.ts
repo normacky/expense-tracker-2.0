@@ -64,9 +64,55 @@ describe('Left to assign', () => {
   it('never returns a blank: an empty app is all zeroes', () => {
     const plan = computeBudget(ledger({}), '2026-01');
     expect(plan).toMatchObject({
-      leftToAssignCents: 0, assignedCents: 0, spentCents: 0, incomeCents: 0, shortfallCents: 0, overspentCount: 0,
+      leftToAssignCents: 0, heldForLaterCents: 0, assignedCents: 0, spentCents: 0, incomeCents: 0,
+      shortfallCents: 0, overspentCount: 0,
     });
     expect(plan.buckets).toEqual([]);
+  });
+});
+
+describe('Planning ahead: a dollar cannot be given two jobs', () => {
+  const bank = account('bank', 100000);
+  const food = bucket('Food');
+
+  it('money a later month already uses is not free in an earlier month', () => {
+    // S$1,000 in the bank. February is planned ahead of time and uses S$700 of it.
+    const l = ledger({ accounts: [bank], buckets: [food], assignments: [assign(food, '2026-02', 70000)] });
+    const jan = computeBudget(l, '2026-01');
+    expect(jan.leftToAssignCents).toBe(30000);
+    expect(jan.heldForLaterCents).toBe(70000);
+    expect(computeBudget(l, '2026-02')).toMatchObject({ leftToAssignCents: 30000, heldForLaterCents: 0 });
+  });
+
+  it('later income pays for later plans first, and does not make an earlier month look short', () => {
+    // January: S$1,000 in, all assigned. February: salary S$5,000 in, all assigned.
+    const l = ledger({
+      accounts: [bank],
+      buckets: [food],
+      assignments: [assign(food, '2026-01', 100000), assign(food, '2026-02', 500000)],
+      txns: [income(bank, '2026-02-25', 500000, 'Salary')],
+    });
+    expect(computeBudget(l, '2026-01')).toMatchObject({ leftToAssignCents: 0, heldForLaterCents: 0 });
+    expect(computeBudget(l, '2026-02').leftToAssignCents).toBe(0);
+  });
+
+  it('later income that is not yet planned does not count early', () => {
+    const l = ledger({ accounts: [bank], txns: [income(bank, '2026-03-01', 900000)] });
+    expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(100000);
+    expect(computeBudget(l, '2026-03').leftToAssignCents).toBe(1000000);
+  });
+
+  it('over-planning a later month shows up now, so it can be fixed now', () => {
+    const l = ledger({ accounts: [bank], buckets: [food], assignments: [assign(food, '2026-03', 130000)] });
+    expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(-30000);
+  });
+
+  it('an account added in a later month counts from that month', () => {
+    const later = account('bank', 50000, { openingDate: '2026-02-10' });
+    const l = ledger({ accounts: [bank, later], buckets: [food], assignments: [assign(food, '2026-02', 120000)] });
+    // January: 1,000 free, but February needs 1,200 and brings 500. So 300 stays free.
+    expect(computeBudget(l, '2026-01')).toMatchObject({ leftToAssignCents: 30000, heldForLaterCents: 70000 });
+    expect(computeBudget(l, '2026-02').leftToAssignCents).toBe(30000);
   });
 });
 
@@ -93,7 +139,8 @@ describe('Carry-over goes both ways (the heart of the app)', () => {
 
   it('counts the S$100 once: Left to assign does NOT also drop', () => {
     // 5,000 in the bank, 500 assigned in each of two months. The overspend is the bucket's problem.
-    expect(computeBudget(base, '2026-01').leftToAssignCents).toBe(500000 - 50000);
+    // (January already shows February's S$500 as used: see "Planning ahead" above.)
+    expect(computeBudget(base, '2026-01').leftToAssignCents).toBe(500000 - 100000);
     expect(computeBudget(base, '2026-02').leftToAssignCents).toBe(500000 - 100000);
   });
 
