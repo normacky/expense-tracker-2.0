@@ -71,17 +71,30 @@ Keep real records for the version you can install by itself (not built yet).
 3. Under **Split with**, tap each person. The bill is split evenly. Type over a
    grey amount to set that person's share yourself.
 4. Save. Only **your own share** leaves the bucket. Each other share goes on
-   that person's tab.
+   that person's tab, and comes out of **Left to assign** until they pay.
 
 Tap a person on **Accounts** to see their tab. Three buttons there cover the
 rest: they paid you back, you paid them back, or they paid for something of
 yours.
 
+An example. You pay S$90 for dinner for three:
+
+| What happens | Bank | Food bucket | Left to assign |
+| --- | --- | --- | --- |
+| You pay the bill | down S$90 | down S$30 | down S$60 |
+| One friend pays you S$30 | up S$30 | no change | up S$30 |
+| The other pays you S$30 | up S$30 | no change | up S$30 |
+
 Good to know:
 
-- Money others owe you **still counts in your plan**, the same way a card's
-  debt counts. Plan and Accounts both say how much that is. It is not in your
-  bank until they pay.
+- Money others owe you is **not in your plan until they pay**. So you can
+  never give a job to money that is not in your accounts yet. Plan shows how
+  much is out, and Accounts lists it as "Owed to you". It still counts in
+  your net worth.
+- If every dollar already has a job, paying for friends puts Left to assign
+  **below zero** until they pay. Lower a bucket, or wait.
+- Money **you** owe a person works like a card. It counts against your plan
+  straight away, so paying them back changes nothing in the plan.
 - A tab always starts at zero. There is no way yet to enter an old debt.
 
 ### Mine, theirs, ours
@@ -158,9 +171,11 @@ Good to know:
    paid from a bucket, like spending. Money you move back **out** lands in
    Left to assign.
 7. **On a split bill, only your own share is spent from the bucket.** Each
-   other person's share goes on their tab. A tab is part of the budget, like a
-   card. So being paid back only moves money from the tab to your bank. It
-   changes nothing in the plan.
+   other person's share goes on their tab.
+8. **Money others owe you is not in the plan until they pay.** While a tab is
+   above zero, that amount is taken out of Left to assign. It comes back when
+   they pay you. Money you owe a person works like a card: it already counts
+   against the plan.
 
 A **joint account** counts in full, so the app matches the real bank balance.
 
@@ -212,8 +227,11 @@ Every file starts with a short note saying what it does and why.
   delete". No pop-up.
 - **Room for another currency is already in the storage.** Each entry has two
   empty columns for "paid in another currency". No screen uses them yet.
-- **A person's tab works like an account.** So paybacks reuse the transfer
-  rules that were already tested, and the books check covers tabs too.
+- **A person's tab is stored like an account.** So paybacks reuse the
+  transfer rules that were already tested, and the books check covers tabs.
+- **Money owed to you is worked out, never stored.** Each time, the app looks
+  at where every tab stood at the end of each month. So editing an old split
+  bill fixes every month after it, with no step to re-run.
 - **Reading never saves.** An alert or a statement line only fills in the Add
   screen. A guess about money becomes a fact only when you tap Save.
 - **A statement tick remembers the line's date.** That is how one entry can
@@ -225,15 +243,16 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 238 automatic checks of the rules and the storage
+npm test            # 247 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
 One check deserves a mention. The **books check** proves that the money in
-your everyday accounts, plus what others owe you, minus what you owe them,
-always equals Left to assign plus what the buckets hold, to the cent. It runs
-in the tests on 200 random sets of data, split bills and paybacks included.
-The app also shows it live under **More**.
+your everyday accounts, minus what you owe other people, always equals Left
+to assign plus what the buckets hold, to the cent. Money others owe you is on
+neither side. It runs in the tests on 200 random sets of data, split bills
+and paybacks included, at the end of several months each. The app also shows
+it live under **More**.
 
 The sample bank alerts and statements in the tests are made up. No real
 statement, account number or bank message is in this repo.

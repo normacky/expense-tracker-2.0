@@ -41,6 +41,15 @@ describe('example data: the new features', () => {
     expect(accountBalances(ledger).get(sam.id)).toBe(2400);
   });
 
+  it('keeps the S$24 Sam owes out of Left to assign, and still starts with money to assign', () => {
+    const plan = computeBudget(ledger, '2026-12');
+    expect(plan.owedToYouCents).toBe(2400);
+    expect(plan.leftToAssignCents).toBeGreaterThan(0);
+    // Take the split away and Left to assign is S$24 higher: the same bill, all of it your own.
+    const noSplit = { ...ledger, txns: ledger.txns.map((t) => (t.payee === 'Movie night' ? { ...t, shares: [], amountCents: 2400 } : t)) };
+    expect(computeBudget(noSplit, '2026-12').leftToAssignCents).toBe(plan.leftToAssignCents + 2400);
+  });
+
   it('has an entry labelled "theirs"', () => {
     expect(ledger.txns.find((t) => t.payee === 'Pharmacy')?.whose).toBe('theirs');
   });

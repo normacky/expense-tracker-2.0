@@ -9,7 +9,7 @@
  *
  * An expense can also be SPLIT with other people. You pay the whole bill,
  * only your own share is charged to the bucket, and each other person's
- * share goes on their tab.
+ * share goes on their tab. That part is out of Left to assign until they pay.
  *
  * Opened with no id, it adds a new entry. Opened with an id (by tapping an
  * entry in Activity), it edits or deletes that entry.
@@ -238,7 +238,7 @@ export default function AddScreen() {
     kind !== 'transfer' || !from || !to
       ? null
       : isPerson(from) && !isPerson(to)
-        ? `${from.name} is paying you back. It goes into ${to.name}.`
+        ? `${from.name} is paying you back. It goes into ${to.name}. What ${from.name} owed you returns to Left to assign.`
         : !isPerson(from) && isPerson(to)
           ? `You are paying ${to.name}. It comes out of ${from.name}.`
           : null;
@@ -444,8 +444,9 @@ export default function AddScreen() {
                 })}
                 {split ? (
                   <Text style={type.small}>
-                    Your own share is {formatCents(split.mineCents)}. Only that is spent from the bucket. A grey
-                    amount is an even share. Type over it to set that person’s share yourself.
+                    Your own share is {formatCents(split.mineCents)}. Only that is spent from the bucket. The
+                    rest leaves Left to assign until you are paid back. A grey amount is an even share. Type over
+                    it to set that person’s share yourself.
                   </Text>
                 ) : (
                   <Text style={[type.small, { color: colors.red }]}>

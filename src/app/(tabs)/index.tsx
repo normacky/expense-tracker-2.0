@@ -8,11 +8,11 @@
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Bar, Button, Card, Divider, EmojiTile, Notice, Page, Scroll } from '@/components/ui';
-import { moneySummary, type BucketMonth, type MonthBudget } from '@/engine/budget';
+import type { BucketMonth, MonthBudget } from '@/engine/budget';
 import { addMonths, monthLabel, monthOf, monthShort } from '@/engine/dates';
 import { formatCents, formatSigned } from '@/engine/money';
 import { useMonthBudget, useStore } from '@/store/store';
@@ -83,13 +83,15 @@ function MonthSwitcher() {
 
 /** The big number: money in your accounts that has no job yet. */
 function LeftToAssign({ plan }: { plan: MonthBudget }) {
-  const { ledger } = useStore();
-  const owedToYou = useMemo(() => moneySummary(ledger).owedToYouCents, [ledger]);
+  // Money others owe you is kept out of this number until they pay (rule 8).
+  const owedToYou = plan.owedToYouCents;
   const left = plan.leftToAssignCents;
   const color = left < 0 ? colors.red : left > 0 ? colors.green : colors.ink;
   const message =
     left < 0
-      ? `You have set aside ${formatCents(-left)} more than you have. Lower a bucket to fix this.`
+      ? owedToYou > 0
+        ? `You have set aside ${formatCents(-left)} more than you have. Lower a bucket, or wait until you are paid back.`
+        : `You have set aside ${formatCents(-left)} more than you have. Lower a bucket to fix this.`
       : left > 0
         ? 'This money has no job yet. Tap a bucket to set some aside.'
         : plan.assignedCents > 0
@@ -110,7 +112,7 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
       ) : null}
       {owedToYou > 0 ? (
         <Text style={type.small}>
-          Your plan counts {formatCents(owedToYou)} that others owe you. It is not in your accounts until they pay.
+          {formatCents(owedToYou)} that others owe you is not counted here. It comes back when they pay you.
         </Text>
       ) : null}
       <View style={styles.totals}>

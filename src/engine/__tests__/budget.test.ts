@@ -434,8 +434,24 @@ describe('The books check: accounts and plan always agree', () => {
         if (kind === 8) return transfer(pick(everyday), pick(people), day(), cents());
         return expense(pick(everyday), pick(buckets), day(), cents());
       });
-      const l = ledger({ accounts: [...everyday, ...invest, ...people], buckets, assignments, txns });
+      const accounts = [...everyday, ...invest, ...people];
+      const l = ledger({ accounts, buckets, assignments, txns });
       expect(booksGapCents(l)).toBe(0);
+
+      // The same must hold at the end of any month, looking only at what had happened by then.
+      for (const month of ['2026-03', '2026-06', '2026-10']) {
+        const byThen = ledger({
+          accounts,
+          buckets,
+          assignments: assignments.filter((a) => a.month <= month),
+          txns: txns.filter((t) => t.date.slice(0, 7) <= month),
+        });
+        expect(booksGapCents(byThen)).toBe(0);
+        // Rule 8: what the plan says was owed to you that month is what the tabs say.
+        expect(computeBudget(l, month).owedToYouCents).toBe(moneySummary(byThen).owedToYouCents);
+        // Rule 2: knowing about later months can only lower what is free, never raise it.
+        expect(computeBudget(l, month).leftToAssignCents).toBeLessThanOrEqual(computeBudget(byThen, month).leftToAssignCents);
+      }
     }
   });
 });

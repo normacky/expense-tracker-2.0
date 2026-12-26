@@ -26,9 +26,10 @@ The owner is a **coding beginner** and uses this project to learn.
 - Data on the phone for now (SQLite). No server yet.
 - The owner said "not yet" to a build that installs without Expo Go
   (26 Dec 2026). Do not add one unless he asks.
-- Split bills: a person's tab counts as in-budget money, like a card. So
-  money owed to the owner still counts in his plan. This was the builder's
-  choice. The owner has been asked whether he wants it the other way.
+- Split bills: money others owe the owner is **not in the plan until they
+  pay**. It is taken out of Left to assign while a tab is above zero. The
+  owner chose this ("Not until paid", 26 Dec 2026). Money the owner owes a
+  person still works like a card. He was not asked about that side.
 
 ## Rules that protect the money (non-negotiable)
 
@@ -39,6 +40,9 @@ The owner is a **coding beginner** and uses this project to learn.
   assign are worked out in `src/engine/budget.ts` from the stored facts.
 - **Every money rule has a test.** Change a rule, change its test in the same
   commit. `booksGapCents` must stay 0.
+- **Money owed to the owner is looked at per person and per month end.**
+  `owedToYouAtMonthEnds` in `budget.ts` does it. Only the part of a tab above
+  zero is kept out, and one person's tab is never set against another's.
 - **All writes go through `src/store/store.tsx`**, which checks them with
   `src/engine/rules.ts` first. Screens never touch the database.
 - **Changing tables:** add a new step to `MIGRATIONS` in `src/db/schema.ts`.

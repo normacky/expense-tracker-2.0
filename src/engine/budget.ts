@@ -33,9 +33,16 @@
  *
  * 7. SPLIT BILLS. When you pay a bill for a group, only YOUR share is spent
  *    from the bucket. Each other person's share goes onto their tab: they owe
- *    you that much. A tab is part of the budget, like a card, so being paid
- *    back is just money moving from the tab to your bank. It changes nothing
- *    in the plan (rule 5).
+ *    you that much.
+ *
+ * 8. MONEY OTHERS OWE YOU IS NOT IN THE PLAN UNTIL THEY PAY. While a person's
+ *    tab is above zero, that amount is taken out of "Left to assign". It
+ *    comes back when they pay you. So you can never give a job to money that
+ *    is not in your accounts yet. (The owner chose this on 26 Dec 2026.)
+ *
+ *    Money YOU owe a person works like a card. It already counts against the
+ *    plan, so paying them back changes nothing (rule 5). Each person is
+ *    looked at alone: what Sam owes you is never set against what you owe Jo.
  *
  * HOW CARRY-OVER IS WORKED OUT
  *
@@ -66,6 +73,8 @@ export interface MonthBudget {
   month: string;
   /** Money in everyday accounts that has no job yet, in this month or any later one. */
   leftToAssignCents: number;
+  /** What others owed you when this month ended. Rule 8 keeps it out of "Left to assign". */
+  owedToYouCents: number;
   /** Money that is free this month but that a later month has already assigned. */
   heldForLaterCents: number;
   /** Total set aside across all buckets this month. */
@@ -96,6 +105,56 @@ function indexById<T extends { id: string }>(items: T[]): Map<string, T> {
 
 function add(map: Map<string, number>, key: string, cents: number) {
   map.set(key, (map.get(key) ?? 0) + cents);
+}
+
+/** Which accounts one transaction moves, and by how much. A person's tab is an account too. */
+function accountMoves(txn: Txn): [accountId: string, cents: number][] {
+  if (txn.type === 'income') return [[txn.accountId, txn.amountCents]];
+  if (txn.type === 'expense') {
+    // Rule 7: each other person's share lands on their tab. They owe it to you.
+    const shares = txn.shares.map((share): [string, number] => [share.personId, share.cents]);
+    return [[txn.accountId, -txn.amountCents], ...shares];
+  }
+  if (!txn.toAccountId) return [];
+  return [[txn.accountId, -txn.amountCents], [txn.toAccountId, txn.amountCents]];
+}
+
+/**
+ * Rule 8. What others owed you at the END of each month in which a tab moved,
+ * oldest month first. A tab below zero (you owe them) adds nothing here.
+ */
+export function owedToYouAtMonthEnds(ledger: Ledger): { month: string; cents: number }[] {
+  const people = ledger.accounts.filter(isPerson);
+  if (people.length === 0) return [];
+  const isPersonId = new Set(people.map((person) => person.id));
+
+  // For each month, how far each person's tab moved in it.
+  const movesByMonth = new Map<string, Map<string, number>>();
+  const note = (month: string, personId: string, cents: number) => {
+    const moves = movesByMonth.get(month) ?? new Map<string, number>();
+    movesByMonth.set(month, moves);
+    add(moves, personId, cents);
+  };
+  // A tab starts at zero today. This line keeps the sums right if that ever changes.
+  for (const person of people) {
+    if (person.openingCents !== 0) note(monthOf(person.openingDate), person.id, person.openingCents);
+  }
+  for (const txn of ledger.txns) {
+    for (const [accountId, cents] of accountMoves(txn)) {
+      if (isPersonId.has(accountId)) note(monthOf(txn.date), accountId, cents);
+    }
+  }
+
+  // Walk the months in order, keeping each person's tab as it stood at month end.
+  const tabs = new Map<string, number>();
+  const monthEnds: { month: string; cents: number }[] = [];
+  for (const month of [...movesByMonth.keys()].sort()) {
+    for (const [personId, cents] of movesByMonth.get(month) ?? []) add(tabs, personId, cents);
+    let owed = 0;
+    for (const tab of tabs.values()) if (tab > 0) owed += tab;
+    monthEnds.push({ month, cents: owed });
+  }
+  return monthEnds;
 }
 
 /** Rules 1, 3, 5, 6 and 7 for a single transaction. */
@@ -181,6 +240,18 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
     }
   }
 
+  // Rule 8: money others owe you is out of the plan until they pay. A later
+  // month in which the amount owed goes up takes that much out of that month.
+  // A later month in which it goes down (someone paid) puts it back.
+  let owedToYou = 0; // what others owed you when this month ended
+  let owedSoFar = 0;
+  for (const monthEnd of owedToYouAtMonthEnds(ledger)) {
+    const change = monthEnd.cents - owedSoFar;
+    owedSoFar = monthEnd.cents;
+    if (monthEnd.month <= month) owedToYou = monthEnd.cents;
+    else add(laterChange, monthEnd.month, -change);
+  }
+
   let assignedTotal = 0;
   let spentTotal = 0;
   let shortfall = 0;
@@ -209,7 +280,7 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
 
   // Rule 2, second half. Walk forward through the later months. The money
   // that is truly free now is the LOWEST point the running total reaches.
-  const freeThisMonth = inflowToDate - assignedToDate;
+  const freeThisMonth = inflowToDate - assignedToDate - owedToYou;
   let running = freeThisMonth;
   let lowest = freeThisMonth;
   for (const laterMonth of [...laterChange.keys()].sort()) {
@@ -220,6 +291,7 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
   return {
     month,
     leftToAssignCents: lowest,
+    owedToYouCents: owedToYou,
     // Only money that is really here can be "held". Below zero there is nothing to hold.
     heldForLaterCents: Math.max(freeThisMonth, 0) - Math.max(lowest, 0),
     assignedCents: assignedTotal,
@@ -237,16 +309,7 @@ export function accountBalances(ledger: Ledger): Map<string, number> {
   for (const account of ledger.accounts) balances.set(account.id, account.openingCents);
 
   for (const txn of ledger.txns) {
-    if (txn.type === 'income') {
-      add(balances, txn.accountId, txn.amountCents);
-    } else if (txn.type === 'expense') {
-      add(balances, txn.accountId, -txn.amountCents);
-      // Rule 7: each other person's share lands on their tab. They owe it to you.
-      for (const share of txn.shares) add(balances, share.personId, share.cents);
-    } else if (txn.toAccountId) {
-      add(balances, txn.accountId, -txn.amountCents);
-      add(balances, txn.toAccountId, txn.amountCents);
-    }
+    for (const [accountId, cents] of accountMoves(txn)) add(balances, accountId, cents);
   }
   return balances;
 }
@@ -254,11 +317,11 @@ export function accountBalances(ledger: Ledger): Map<string, number> {
 export interface MoneySummary {
   /** Cash + bank − card debt. The money that is really in your own accounts. */
   everydayCents: number;
-  /** Added up across people whose tab is above zero: what others owe you. */
+  /** Added up across people whose tab is above zero: what others owe you. Not in the plan (rule 8). */
   owedToYouCents: number;
   /** Added up across people whose tab is below zero: what you owe others. */
   youOweCents: number;
-  /** everyday + owed to you − you owe. The money the plan runs on. */
+  /** everyday − you owe. The money the plan runs on. */
   inBudgetCents: number;
   /** Total in investment accounts. */
   investedCents: number;
@@ -283,10 +346,11 @@ export function moneySummary(ledger: Ledger): MoneySummary {
       investedCents += balance;
     }
   }
-  const inBudgetCents = everydayCents + owedToYouCents - youOweCents;
+  const inBudgetCents = everydayCents - youOweCents;
   return {
     everydayCents, owedToYouCents, youOweCents, inBudgetCents, investedCents,
-    netWorthCents: inBudgetCents + investedCents,
+    // Money owed to you is yours, so it is part of what you are worth.
+    netWorthCents: inBudgetCents + owedToYouCents + investedCents,
   };
 }
 
@@ -302,10 +366,10 @@ export function accountBalanceOn(ledger: Ledger, accountId: string, date: string
 /**
  * THE BOOKS CHECK
  *
- * One fact must always be true: the money in your everyday accounts, plus
- * what others owe you, minus what you owe them, equals "Left to assign" plus
- * what every bucket holds. If the two sides ever differ, a rule above is
- * broken somewhere.
+ * One fact must always be true: the money in your everyday accounts, minus
+ * what you owe other people, equals "Left to assign" plus what every bucket
+ * holds. (Money others owe you is on neither side. Rule 8 keeps it out.)
+ * If the two sides ever differ, a rule above is broken somewhere.
  *
  * Returns the gap in cents. It must always be 0.
  */

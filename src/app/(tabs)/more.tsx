@@ -56,8 +56,9 @@ export default function MoreScreen() {
           <Text style={type.heading}>Books check</Text>
           {gap === 0 ? (
             <Notice tone="good">
-              All good. The money in your everyday accounts, with what others owe you added and what you owe
-              taken off, equals Left to assign plus what your buckets hold, to the cent.
+              All good. The money in your everyday accounts, with what you owe others taken off, equals Left
+              to assign plus what your buckets hold, to the cent. Money others owe you is kept apart until
+              they pay.
             </Notice>
           ) : (
             <Notice tone="bad">

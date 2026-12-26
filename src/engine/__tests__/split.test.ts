@@ -1,6 +1,7 @@
 import { accountBalances, accountBalanceOn, booksGapCents, computeBudget, moneySummary, accountHasHistory } from '../budget';
 import { checkCloseAccount, checkPersonName, checkTxn, tidyTxn } from '../rules';
 import { splitBill } from '../split';
+import type { Txn } from '../types';
 import { account, assign, bucket, expense, income, ledger, person, splitExpense, transfer } from './helpers';
 
 describe('splitBill (who owes what)', () => {
@@ -80,18 +81,99 @@ describe('a split bill in the plan (rule 7)', () => {
     expect(balances.get(jo.id)).toBe(4000);
   });
 
-  it('does not touch Left to assign, when the bill is paid or when you are paid back', () => {
-    const before = ledger(base);
-    const dinner = splitExpense(bank, food, '2026-01-10', 12000, [[sam, 4000], [jo, 4000]]);
-    const split = ledger({ ...base, txns: [dinner] });
-    const paidBack = ledger({ ...base, txns: [dinner, transfer(sam, bank, '2026-01-12', 4000)] });
-    const left = (l: typeof before) => computeBudget(l, '2026-01').leftToAssignCents;
-    expect(left(split)).toBe(left(before));
-    expect(left(paidBack)).toBe(left(before));
-    // After the payback the bank has the money and Sam's tab is back to zero.
-    const balances = accountBalances(paidBack);
-    expect(balances.get(bank.id)).toBe(92000);
-    expect(balances.get(sam.id)).toBe(0);
+  it('takes what the others owe out of Left to assign, and puts it back as each one pays (rule 8)', () => {
+    // The example the owner was asked about: you pay S$90 for three people.
+    const left = (txns: Txn[]) => computeBudget(ledger({ ...base, txns }), '2026-01').leftToAssignCents;
+    const dinner = splitExpense(bank, food, '2026-01-10', 9000, [[sam, 3000], [jo, 3000]]);
+    const samPays = transfer(sam, bank, '2026-01-12', 3000);
+    const joPays = transfer(jo, bank, '2026-01-14', 3000);
+
+    expect(left([])).toBe(70000);
+    // S$60 is out with Sam and Jo, so it is not money you can plan with.
+    expect(left([dinner])).toBe(64000);
+    expect(left([dinner, samPays])).toBe(67000);
+    expect(left([dinner, samPays, joPays])).toBe(70000);
+
+    // Your own S$30 share is the only part that is spent, all the way through.
+    const paidBack = ledger({ ...base, txns: [dinner, samPays, joPays] });
+    expect(computeBudget(paidBack, '2026-01').buckets[0].spentCents).toBe(3000);
+    expect(accountBalances(paidBack).get(bank.id)).toBe(97000);
+    expect(accountBalances(paidBack).get(sam.id)).toBe(0);
+    for (const txns of [[dinner], [dinner, samPays], [dinner, samPays, joPays]]) {
+      expect(booksGapCents(ledger({ ...base, txns }))).toBe(0);
+    }
+  });
+
+  it('says how much is owed to you in the month, so the Plan screen can show it', () => {
+    const dinner = splitExpense(bank, food, '2026-01-10', 9000, [[sam, 3000], [jo, 3000]]);
+    const l = ledger({ ...base, txns: [dinner, transfer(sam, bank, '2026-02-02', 3000)] });
+    expect(computeBudget(l, '2025-12').owedToYouCents).toBe(0);
+    expect(computeBudget(l, '2026-01').owedToYouCents).toBe(6000);
+    expect(computeBudget(l, '2026-02').owedToYouCents).toBe(3000);
+  });
+
+  it('follows the months: owed in January, paid in February', () => {
+    const dinner = splitExpense(bank, food, '2026-01-10', 9000, [[sam, 3000], [jo, 3000]]);
+    const bothPay = [transfer(sam, bank, '2026-02-02', 3000), transfer(jo, bank, '2026-02-03', 3000)];
+    const l = ledger({ ...base, txns: [dinner, ...bothPay] });
+    expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(64000);
+    expect(computeBudget(l, '2026-02').leftToAssignCents).toBe(70000);
+  });
+
+  it('does not show money as free in an earlier month when it is lent out in a later one', () => {
+    // Rule 2 again: looking back at January, the S$60 that goes out in February is not free.
+    const dinner = splitExpense(bank, food, '2026-02-10', 9000, [[sam, 3000], [jo, 3000]]);
+    const january = computeBudget(ledger({ ...base, txns: [dinner] }), '2026-01');
+    expect(january.leftToAssignCents).toBe(64000);
+    expect(january.owedToYouCents).toBe(0);
+  });
+
+  it('takes money you lend someone out of Left to assign too', () => {
+    const left = (txns: Txn[]) => computeBudget(ledger({ ...base, txns }), '2026-01').leftToAssignCents;
+    const lend = transfer(bank, sam, '2026-01-05', 5000);
+    expect(left([lend])).toBe(65000);
+    expect(left([lend, transfer(sam, bank, '2026-01-20', 5000)])).toBe(70000);
+  });
+
+  it('leaves money YOU owe a person working like a card, as before', () => {
+    const left = (txns: Txn[]) => computeBudget(ledger({ ...base, txns }), '2026-01').leftToAssignCents;
+    const lunch = expense(sam, food, '2026-01-15', 1500); // Sam paid for your lunch
+    const payBack = transfer(bank, sam, '2026-01-16', 1500);
+    expect(left([lunch])).toBe(70000);
+    expect(left([lunch, payBack])).toBe(70000);
+    expect(booksGapCents(ledger({ ...base, txns: [lunch] }))).toBe(0);
+    expect(booksGapCents(ledger({ ...base, txns: [lunch, payBack] }))).toBe(0);
+  });
+
+  it('looks at each person alone: what Sam owes you is not set against what you owe Jo', () => {
+    const txns = [
+      splitExpense(bank, food, '2026-01-10', 8000, [[sam, 4000]]), // Sam owes you S$40
+      expense(jo, food, '2026-01-11', 1000), // you owe Jo S$10
+    ];
+    const plan = computeBudget(ledger({ ...base, txns }), '2026-01');
+    expect(plan.owedToYouCents).toBe(4000);
+    expect(plan.leftToAssignCents).toBe(66000);
+    expect(booksGapCents(ledger({ ...base, txns }))).toBe(0);
+  });
+
+  it('when a tab drops below zero, only the part above zero was ever kept out', () => {
+    const left = (txns: Txn[]) => computeBudget(ledger({ ...base, txns }), '2026-01').leftToAssignCents;
+    const dinner = splitExpense(bank, food, '2026-01-10', 8000, [[sam, 4000]]); // Sam owes you S$40
+    const lunch = expense(sam, food, '2026-01-12', 5000); // then Sam pays S$50 for you: you owe Sam S$10
+    expect(left([dinner])).toBe(66000);
+    expect(left([dinner, lunch])).toBe(70000);
+    const l = ledger({ ...base, txns: [dinner, lunch] });
+    expect(accountBalances(l).get(sam.id)).toBe(-1000);
+    expect(moneySummary(l)).toMatchObject({ owedToYouCents: 0, youOweCents: 1000 });
+    expect(booksGapCents(l)).toBe(0);
+  });
+
+  it('can push Left to assign below zero when every dollar already has a job', () => {
+    // All S$1,000 is set aside. Paying S$60 for friends means S$60 of the plan is not in the bank.
+    const full = { ...base, assignments: [assign(food, '2026-01', 100000)] };
+    const dinner = splitExpense(bank, food, '2026-01-10', 9000, [[sam, 3000], [jo, 3000]]);
+    expect(computeBudget(ledger({ ...full, txns: [dinner] }), '2026-01').leftToAssignCents).toBe(-6000);
+    expect(booksGapCents(ledger({ ...full, txns: [dinner] }))).toBe(0);
   });
 
   it('counts a friend paying for you as your spending, and as money you owe them', () => {
@@ -107,7 +189,7 @@ describe('a split bill in the plan (rule 7)', () => {
     expect(accountBalances(settled).get(bank.id)).toBe(98500);
   });
 
-  it('sums up what you are owed and what you owe, and counts both in net worth', () => {
+  it('sums up what you are owed and what you owe: both in net worth, only what you owe in the budget', () => {
     const l = ledger({
       ...base,
       txns: [
@@ -119,7 +201,9 @@ describe('a split bill in the plan (rule 7)', () => {
     expect(summary.everydayCents).toBe(88000);
     expect(summary.owedToYouCents).toBe(4000);
     expect(summary.youOweCents).toBe(1000);
-    expect(summary.inBudgetCents).toBe(91000);
+    // In the budget: S$880 in the bank, less the S$10 you owe Jo.
+    expect(summary.inBudgetCents).toBe(87000);
+    // Net worth also counts the S$40 Sam owes you.
     expect(summary.netWorthCents).toBe(91000);
   });
 

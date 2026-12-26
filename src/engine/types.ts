@@ -12,8 +12,8 @@
  * - cash, bank, card: everyday accounts. Their money is part of the budget.
  * - investment: tracked for net worth only. Its value is NOT money to spend.
  * - person: someone you split bills with. Their "tab" is a running total.
- *   Above zero, they owe you. Below zero, you owe them. A tab is part of the
- *   budget, like a card: money owed to you still counts as yours.
+ *   Above zero, they owe you. That money is NOT in the plan until they pay
+ *   (rule 8 in budget.ts). Below zero, you owe them, which works like a card.
  */
 export type AccountKind = 'cash' | 'bank' | 'card' | 'investment' | 'person';
 
@@ -130,7 +130,11 @@ export interface Ledger {
 
 export const EMPTY_LEDGER: Ledger = { accounts: [], buckets: [], assignments: [], txns: [] };
 
-/** Everyday accounts and people's tabs are in the budget. Investment accounts are not. */
+/**
+ * Everyday accounts and people's tabs follow the budget's rules. Investment
+ * accounts do not. One exception is handled in budget.ts, not here: rule 8
+ * keeps money others owe you out of "Left to assign" until they pay.
+ */
 export function isInBudget(account: Pick<Account, 'kind'>): boolean {
   return account.kind !== 'investment';
 }

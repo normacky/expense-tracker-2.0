@@ -104,7 +104,7 @@ export default function AccountScreen() {
     // Words for the tab: above zero they owe you, below zero you owe them.
     const tabLine =
       balance > 0
-        ? `${name || 'They'} owes you ${formatCents(balance)}.`
+        ? `${name || 'They'} owes you ${formatCents(balance)}. It is not in Left to assign until you are paid back.`
         : balance < 0
           ? `You owe ${name || 'them'} ${formatCents(-balance)}.`
           : 'All settled. Nobody owes anything.';

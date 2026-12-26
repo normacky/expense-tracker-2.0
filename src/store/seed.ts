@@ -114,6 +114,7 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     // Labelled "theirs": bought for your partner.
     { ...spend(ago(1), card, 'Health', 3200, 'Pharmacy'), whose: 'theirs' },
     // A split bill: you paid S$48 for two. Sam owes you half, so only S$24 leaves the Fun bucket.
+    // The other S$24 is out of Left to assign until Sam pays.
     { ...spend(ago(1), card, 'Fun', 4800, 'Movie night'), shares: [{ personId: sam.id, cents: 2400 }] },
     spend(ago(0), card, 'Groceries', 5615, 'Sheng Siong'),
   ];

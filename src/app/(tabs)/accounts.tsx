@@ -64,18 +64,30 @@ export default function AccountsScreen() {
           <Text style={type.small}>Everything you own minus everything you owe.</Text>
           <View style={styles.totals}>
             <View style={styles.total}>
-              <Text style={type.label}>In your budget</Text>
+              {/* Kept short so three totals fit on one line each. */}
+              <Text style={type.label}>In budget</Text>
               <Text style={type.amount}>{formatCents(summary.inBudgetCents)}</Text>
             </View>
+            {/* Money others owe you is yours, but it is not in the budget until they pay. */}
+            {summary.owedToYouCents > 0 ? (
+              <View style={styles.total}>
+                <Text style={type.label}>Owed to you</Text>
+                <Text style={type.amount}>{formatCents(summary.owedToYouCents)}</Text>
+              </View>
+            ) : null}
             <View style={styles.total}>
               <Text style={type.label}>Invested</Text>
               <Text style={type.amount}>{formatCents(summary.investedCents)}</Text>
             </View>
           </View>
-          {summary.owedToYouCents > 0 || summary.youOweCents > 0 ? (
+          {summary.owedToYouCents > 0 ? (
             <Text style={[type.small, styles.owed]}>
-              “In your budget” counts {formatCents(summary.owedToYouCents)} that others owe you
-              {summary.youOweCents > 0 ? ` and takes off ${formatCents(summary.youOweCents)} that you owe` : ''}.
+              Money owed to you joins your budget when it is paid.
+            </Text>
+          ) : null}
+          {summary.youOweCents > 0 ? (
+            <Text style={[type.small, styles.owed]}>
+              “In budget” already takes off {formatCents(summary.youOweCents)} that you owe others.
             </Text>
           ) : null}
         </Card>
