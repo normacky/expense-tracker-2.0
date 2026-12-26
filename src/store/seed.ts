@@ -8,7 +8,7 @@
  */
 
 import { addDays, addMonths, monthOf } from '../engine/dates';
-import type { Account, Assignment, Bucket, Ledger, Txn } from '../engine/types';
+import { PERSON_START, type Account, type Assignment, type Bucket, type Ledger, type Txn } from '../engine/types';
 
 const STARTERS: [emoji: string, name: string][] = [
   ['🛒', 'Groceries'],
@@ -54,7 +54,9 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
   const cash = account('Cash', 'cash', 8000);
   const card = account('Credit card', 'card', -21050);
   const broker = account('Brokerage', 'investment', 1500000);
-  const accounts = [bank, joint, cash, card, broker].map((a, i) => ({ ...a, sortOrder: i + 1 }));
+  // A friend to split bills with. A person's tab starts at zero.
+  const sam: Account = { ...account('Sam', 'person', 0), openingDate: PERSON_START };
+  const accounts = [bank, joint, cash, card, broker, sam].map((a, i) => ({ ...a, sortOrder: i + 1 }));
 
   const buckets = starterBuckets(newId, 1);
   const bucket = (name: string) => buckets.find((b) => b.name === name)!;
@@ -70,7 +72,7 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
   let order = 0;
   const txn = (fields: Partial<Txn> & Pick<Txn, 'type' | 'date' | 'amountCents' | 'accountId'>): Txn => ({
     id: newId(), toAccountId: null, bucketId: null, payee: '', note: '',
-    foreignCurrency: null, foreignCents: null,
+    foreignCurrency: null, foreignCents: null, whose: null, shares: [], statementDate: null,
     // Each example entry gets its own second, so entries on one day keep a steady order.
     createdAt: `${fields.date}T08:00:${String(order++ % 60).padStart(2, '0')}.000Z`,
     ...fields,
@@ -109,7 +111,10 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     spend(ago(4), bank, 'Transport', 4000, 'MRT and bus top-up'),
     spend(ago(3), cash, 'Eating out', 980, 'Kopi and toast'),
     spend(ago(2), card, 'Eating out', 4250, 'Ramen'),
-    spend(ago(1), card, 'Health', 3200, 'Pharmacy'),
+    // Labelled "theirs": bought for your partner.
+    { ...spend(ago(1), card, 'Health', 3200, 'Pharmacy'), whose: 'theirs' },
+    // A split bill: you paid S$48 for two. Sam owes you half, so only S$24 leaves the Fun bucket.
+    { ...spend(ago(1), card, 'Fun', 4800, 'Movie night'), shares: [{ personId: sam.id, cents: 2400 }] },
     spend(ago(0), card, 'Groceries', 5615, 'Sheng Siong'),
   ];
 

@@ -3,6 +3,9 @@
  *
  * Every entry, newest first, grouped by day. The search box covers every
  * account, investment accounts included. Tap an entry to change or delete it.
+ *
+ * Under the search box: this month's spending as Mine, Ours and Theirs.
+ * Tap one to see only those entries. Tap it again to see everything.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,8 +15,10 @@ import { Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react
 
 import { EmojiTile, Page, TabTitle } from '@/components/ui';
 import { activityRows, groupByDay, type ActivityRow } from '@/engine/activity';
-import { dayLabel } from '@/engine/dates';
+import { dayLabel, monthLabel, monthOf } from '@/engine/dates';
 import { formatCents, formatSigned } from '@/engine/money';
+import type { Whose } from '@/engine/types';
+import { spendingByWhose, WHOSE_CHOICES } from '@/engine/whose';
 import { useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -21,11 +26,14 @@ import { font, radius, space, type } from '@/theme/type';
 export default function ActivityScreen() {
   const { ledger, today } = useStore();
   const [search, setSearch] = useState('');
+  const [whose, setWhose] = useState<Whose | null>(null);
 
   const sections = useMemo(
-    () => groupByDay(activityRows(ledger, search)).map((group) => ({ title: group.date, data: group.rows })),
-    [ledger, search]
+    () => groupByDay(activityRows(ledger, search, whose)).map((group) => ({ title: group.date, data: group.rows })),
+    [ledger, search, whose]
   );
+  const thisMonth = monthOf(today);
+  const spent = useMemo(() => spendingByWhose(ledger, thisMonth), [ledger, thisMonth]);
 
   return (
     <Page>
@@ -49,6 +57,34 @@ export default function ActivityScreen() {
         ) : null}
       </View>
 
+      {ledger.txns.length > 0 ? (
+        <View style={styles.whose}>
+          <Text style={type.label}>Spent in {monthLabel(thisMonth).split(' ')[0]} · tap one to see only those</Text>
+          <View style={styles.whoseRow}>
+            {WHOSE_CHOICES.map((choice) => {
+              const selected = whose === choice.value;
+              const amount = formatCents(spent[choice.value]);
+              return (
+                <Pressable
+                  key={choice.value}
+                  onPress={() => setWhose(selected ? null : choice.value)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${choice.label} ${amount}`}
+                  style={[styles.whoseTile, selected && styles.whoseTileOn]}>
+                  <Text style={[type.small, selected && { color: colors.onGreen }]}>{choice.label}</Text>
+                  <Text
+                    style={[styles.whoseAmount, selected && { color: colors.onGreen }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit>
+                    {amount}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       <SectionList
         sections={sections}
         keyExtractor={(row) => row.txn.id}
@@ -61,7 +97,9 @@ export default function ActivityScreen() {
           <Text style={[type.body, styles.empty]}>
             {ledger.txns.length === 0
               ? 'Nothing here yet. Tap the green + to add your first entry.'
-              : 'No entries match that search.'}
+              : whose && !search
+                ? 'No entries under that label.'
+                : 'No entries match that search.'}
           </Text>
         }
       />
@@ -88,6 +126,10 @@ function Row({ row }: { row: ActivityRow }) {
           {row.detail}
         </Text>
       </View>
+      {/* A tick means this entry was matched to a line on a bank or card statement. */}
+      {txn.statementDate ? (
+        <Ionicons name="checkmark-circle" size={16} color={colors.green} accessibilityLabel="Seen on a statement" />
+      ) : null}
       <Text style={[type.amount, { color }]}>{amount}</Text>
     </Pressable>
   );
@@ -100,6 +142,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line,
   },
   searchInput: { flex: 1, fontFamily: font.regular, fontSize: 15, color: colors.ink, height: 44 },
+  whose: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.sm },
+  whoseRow: { flexDirection: 'row', gap: space.sm },
+  whoseTile: {
+    flex: 1, gap: 2, paddingVertical: space.sm, paddingHorizontal: space.md,
+    backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line,
+  },
+  whoseTileOn: { backgroundColor: colors.green, borderColor: colors.green },
+  whoseAmount: { fontFamily: font.semibold, fontSize: 15, color: colors.ink, fontVariant: ['tabular-nums'] },
   listContent: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
   day: { paddingTop: space.lg, paddingBottom: space.sm },
   row: {

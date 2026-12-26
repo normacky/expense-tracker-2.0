@@ -1,11 +1,15 @@
 /**
- * ACCOUNT  (new or edit)
+ * ACCOUNT or PERSON  (new or edit)
  *
  * Opened as /account/new to add an account, or /account/<id> to change it
  * or close it.
  *
  * The starting balance IS the money your plan starts with. There is no
  * second "how much money do you have?" question anywhere in the app.
+ *
+ * The same screen adds and edits a PERSON you split bills with (opened as
+ * /account/new?kind=person). A person only has a name. Their tab always
+ * starts at zero and is worked out from the entries.
  */
 
 import { router, useLocalSearchParams } from 'expo-router';
@@ -17,7 +21,7 @@ import { accountBalances, accountHasHistory } from '@/engine/budget';
 import { dateLabel, monthOf } from '@/engine/dates';
 import { centsToInput, formatCents, parseCents } from '@/engine/money';
 import { openingQuestion } from '@/engine/rules';
-import type { AccountKind } from '@/engine/types';
+import { PERSON_START, type AccountKind } from '@/engine/types';
 import { newId, useStore } from '@/store/store';
 import { space, type } from '@/theme/type';
 
@@ -33,13 +37,14 @@ const KINDS: { value: AccountKind; label: string; help: string }[] = [
 ];
 
 export default function AccountScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, kind: askedKind } = useLocalSearchParams<{ id: string; kind?: string }>();
   const { ledger, today, saveAccount, removeAccount, reopenAccount } = useStore();
   const existing = id === 'new' ? undefined : ledger.accounts.find((a) => a.id === id);
 
   const [accountId] = useState(() => existing?.id ?? newId());
   const [name, setName] = useState(existing?.name ?? '');
-  const [kind, setKind] = useState<AccountKind>(existing?.kind ?? 'bank');
+  const [kind, setKind] = useState<AccountKind>(existing?.kind ?? (askedKind === 'person' ? 'person' : 'bank'));
+  const isPersonForm = kind === 'person';
   const [joint, setJoint] = useState(existing?.joint ?? false);
   // A card's debt is stored as a minus amount, but people type "I owe 200", so show it without the minus.
   const [openingText, setOpeningText] = useState(
@@ -68,8 +73,9 @@ export default function AccountScreen() {
       name,
       kind,
       joint: canBeJoint && joint,
-      openingCents,
-      openingDate,
+      // A person's tab always starts at zero, with no "as of" day.
+      openingCents: isPersonForm ? 0 : openingCents,
+      openingDate: isPersonForm ? PERSON_START : openingDate,
       sortOrder: existing?.sortOrder ?? 0, // the store gives a new account its place at the end
       archived: false,
     });
@@ -89,6 +95,108 @@ export default function AccountScreen() {
         <TopBar title="Account" onClose={() => router.back()} />
         <Scroll>
           <Notice>This account no longer exists.</Notice>
+        </Scroll>
+      </Page>
+    );
+  }
+
+  if (isPersonForm) {
+    // Words for the tab: above zero they owe you, below zero you owe them.
+    const tabLine =
+      balance > 0
+        ? `${name || 'They'} owes you ${formatCents(balance)}.`
+        : balance < 0
+          ? `You owe ${name || 'them'} ${formatCents(-balance)}.`
+          : 'All settled. Nobody owes anything.';
+    const openAdd = (params: Record<string, string>) => router.push({ pathname: '/add', params });
+
+    return (
+      <Page bottomInset>
+        <TopBar title={existing ? 'Person' : 'New person'} onClose={() => router.back()} />
+        <Scroll>
+          <Field
+            label="Name"
+            value={name}
+            onChangeText={setName}
+            placeholder="Such as: Sam"
+            maxLength={30}
+            autoFocus={!existing}
+            returnKeyType="done"
+          />
+          <Text style={type.small}>
+            A person you split bills with. The app keeps a tab for them: what they owe you, or what you owe them.
+            To split a bill, add an expense and pick them under “Split with”.
+          </Text>
+
+          {problem ? <Notice tone="bad">{problem}</Notice> : null}
+          <Button label="Save" onPress={() => run(save)} disabled={busy} />
+
+          {existing && !existing.archived ? (
+            <View style={styles.remove}>
+              <Notice tone={balance === 0 ? 'good' : 'info'}>{tabLine}</Notice>
+              <Button
+                kind="quiet"
+                label={`${existing.name} paid me back`}
+                onPress={() =>
+                  openAdd({
+                    type: 'transfer',
+                    accountId: existing.id,
+                    ...(balance > 0 ? { amount: centsToInput(balance) } : {}),
+                  })
+                }
+              />
+              <Button
+                kind="quiet"
+                label={`I paid ${existing.name} back`}
+                onPress={() =>
+                  openAdd({
+                    type: 'transfer',
+                    toAccountId: existing.id,
+                    ...(balance < 0 ? { amount: centsToInput(-balance) } : {}),
+                  })
+                }
+              />
+              <Button
+                kind="quiet"
+                label={`${existing.name} paid for something of mine`}
+                onPress={() => openAdd({ type: 'expense', accountId: existing.id })}
+              />
+            </View>
+          ) : null}
+
+          {existing?.archived ? (
+            <View style={styles.remove}>
+              <Notice>
+                This person was removed. They are hidden from the lists
+                {balance === 0 ? '.' : `, but their tab is at ${formatCents(Math.abs(balance))} because an old entry was changed.`}
+              </Notice>
+              <Button
+                kind="quiet"
+                label="Bring this person back"
+                disabled={busy}
+                onPress={() =>
+                  run(async () => {
+                    const refusal = await reopenAccount(accountId);
+                    if (refusal) return setProblem(refusal);
+                    router.back();
+                  })
+                }
+              />
+            </View>
+          ) : existing ? (
+            <View style={styles.remove}>
+              <Text style={type.small}>
+                {hasHistory
+                  ? 'Removing hides the person. Their tab must be at zero first. Past entries stay in Activity.'
+                  : 'This person has no entries, so they can be deleted completely.'}
+              </Text>
+              <ConfirmButton
+                label={hasHistory ? 'Remove this person' : 'Delete this person'}
+                confirmLabel={hasHistory ? 'Tap again to remove' : 'Tap again to delete'}
+                onConfirm={() => run(remove)}
+              />
+            </View>
+          ) : null}
         </Scroll>
       </Page>
     );

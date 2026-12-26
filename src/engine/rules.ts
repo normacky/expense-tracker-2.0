@@ -9,7 +9,7 @@
 import { dateLabel, isValidDate } from './dates';
 import { MAX_CENTS } from './money';
 import { accountBalances, accountHasHistory } from './budget';
-import { isInBudget, type Account, type AccountKind, type Ledger, type Txn } from './types';
+import { isInBudget, isPerson, sharesTotal, type Account, type AccountKind, type Ledger, type Txn } from './types';
 
 /** True when a transfer between these two accounts takes money out of the budget. */
 export function transferNeedsBucket(from: Account | undefined, to: Account | undefined): boolean {
@@ -26,13 +26,32 @@ export function tidyTxn(txn: Txn, ledger: Ledger): Txn {
   const to = ledger.accounts.find((a) => a.id === txn.toAccountId);
   const keepsBucket =
     txn.type === 'expense' || (txn.type === 'transfer' && transferNeedsBucket(from, to));
+  // Only a bill you paid yourself can be split. If a friend paid, just enter your own share.
+  const keepsShares = txn.type === 'expense' && !isPerson(from);
   return {
     ...txn,
     payee: txn.payee.trim(),
     note: txn.note.trim(),
     toAccountId: txn.type === 'transfer' ? txn.toAccountId : null,
     bucketId: keepsBucket ? txn.bucketId : null,
+    // The "whose" label only means something on an entry that spends from a bucket.
+    whose: keepsBucket ? txn.whose : null,
+    shares: keepsShares ? txn.shares.filter((share) => share.cents !== 0) : [],
   };
+}
+
+/** Is this split allowed? Each part goes to a different person, and the parts fit inside the bill. */
+function checkShares(txn: Txn, ledger: Ledger): string | null {
+  const seen = new Set<string>();
+  for (const share of txn.shares) {
+    if (!Number.isInteger(share.cents) || share.cents <= 0) return 'Each person’s share must be above zero.';
+    const person = ledger.accounts.find((a) => a.id === share.personId);
+    if (!person || !isPerson(person)) return 'One of the people in this split no longer exists.';
+    if (seen.has(share.personId)) return 'A person can only be in a split once.';
+    seen.add(share.personId);
+  }
+  if (sharesTotal(txn) > txn.amountCents) return 'The shares add up to more than the bill.';
+  return null;
 }
 
 /** Is this transaction allowed? Call `tidyTxn` first. */
@@ -59,10 +78,14 @@ export function checkTxn(txn: Txn, ledger: Ledger): string | null {
     }
     if (!txn.bucketId) return 'Choose a bucket.';
     if (!ledger.buckets.some((b) => b.id === txn.bucketId)) return 'That bucket no longer exists.';
-    return null;
+    return checkShares(txn, ledger);
   }
 
-  if (txn.type === 'income') return null;
+  if (txn.type === 'income') {
+    // Money a person owes you is not income. It only comes back to where it was.
+    if (isPerson(from)) return 'Income can’t go to a person. When someone pays you back, add it as a transfer from them.';
+    return null;
+  }
 
   // A transfer.
   if (!to) return 'Choose the account the money goes to.';
@@ -84,6 +107,17 @@ export function checkAccountName(name: string, ledger: Ledger, ownId?: string): 
   return taken ? 'You already have an account with that name.' : null;
 }
 
+/** A person's name must be filled in and not already used by another person or account. */
+export function checkPersonName(name: string, ledger: Ledger, ownId?: string): string | null {
+  const clean = name.trim();
+  if (!clean) return 'Give the person a name.';
+  if (clean.length > 30) return 'Keep the name under 30 letters.';
+  const taken = ledger.accounts.some(
+    (a) => a.id !== ownId && !a.archived && a.name.toLowerCase() === clean.toLowerCase()
+  );
+  return taken ? 'That name is already used by a person or an account.' : null;
+}
+
 export function checkBucketName(name: string, ledger: Ledger, ownId?: string): string | null {
   const clean = name.trim();
   if (!clean) return 'Give the bucket a name.';
@@ -102,8 +136,10 @@ export function checkBucketName(name: string, ledger: Ledger, ownId?: string): s
 export function checkCloseAccount(ledger: Ledger, accountId: string): string | null {
   if (!accountHasHistory(ledger, accountId)) return null; // it can simply be deleted
   const balance = accountBalances(ledger).get(accountId) ?? 0;
-  return balance === 0
-    ? null
+  if (balance === 0) return null;
+  const account = ledger.accounts.find((a) => a.id === accountId);
+  return isPerson(account)
+    ? 'This tab is not settled yet. It must be at zero before the person can be removed.'
     : 'This account still has a balance. Move the money out, or pay it off, before closing it.';
 }
 

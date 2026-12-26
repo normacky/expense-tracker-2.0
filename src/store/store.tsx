@@ -25,8 +25,8 @@ import * as repo from '../db/repo';
 import { accountHasHistory, assignmentThatEmpties, bucketHasHistory, computeBudget } from '../engine/budget';
 import { monthOf, todayLocal } from '../engine/dates';
 import { MAX_CENTS } from '../engine/money';
-import { checkAccountName, checkBucketName, checkCloseAccount, checkTxn, tidyTxn } from '../engine/rules';
-import { EMPTY_LEDGER, type Account, type Bucket, type Ledger, type Txn } from '../engine/types';
+import { checkAccountName, checkBucketName, checkCloseAccount, checkPersonName, checkTxn, tidyTxn } from '../engine/rules';
+import { EMPTY_LEDGER, PERSON_START, type Account, type Bucket, type Ledger, type Txn } from '../engine/types';
 import { exampleLedger, starterBuckets } from './seed';
 
 /** Makes a new unique id, such as "3f2c…". Used for every new row. */
@@ -60,6 +60,8 @@ interface Store {
   assign: (bucketId: string, month: string, cents: number) => Promise<Outcome>;
   saveTxn: (txn: Txn) => Promise<Outcome>;
   removeTxn: (txnId: string) => Promise<Outcome>;
+  /** Ticks entries as "seen on a statement", each with the date of the line it matched. */
+  tickOnStatement: (ticks: { txnId: string; statementDate: string }[]) => Promise<Outcome>;
   addStarterBuckets: () => Promise<Outcome>;
   loadExample: () => Promise<Outcome>;
   eraseAll: () => Promise<Outcome>;
@@ -174,7 +176,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       saveAccount: (account) =>
         change(async (db, current) => {
-          const problem = checkAccountName(account.name, current, account.id);
+          const isPerson = account.kind === 'person';
+          const problem = isPerson
+            ? checkPersonName(account.name, current, account.id)
+            : checkAccountName(account.name, current, account.id);
           if (problem) return problem;
           if (!Number.isInteger(account.openingCents) || Math.abs(account.openingCents) > MAX_CENTS) {
             return 'That amount is not valid.';
@@ -189,6 +194,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             name: account.name.trim(),
             // Only a bank or cash account can be joint.
             joint: account.kind === 'bank' || account.kind === 'cash' ? account.joint : false,
+            // A person's tab always starts at zero, with no "as of" day.
+            openingCents: isPerson ? 0 : account.openingCents,
+            openingDate: isPerson ? PERSON_START : account.openingDate,
             sortOrder: existing ? existing.sortOrder : nextSortOrder(current.accounts),
             // Saving never closes or reopens an account. Those are their own actions.
             archived: existing ? existing.archived : false,
@@ -200,7 +208,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         change(async (db, current) => {
           const account = current.accounts.find((a) => a.id === accountId);
           if (!account) return 'That account no longer exists.';
-          const problem = checkAccountName(account.name, current, account.id);
+          const problem =
+            account.kind === 'person'
+              ? checkPersonName(account.name, current, account.id)
+              : checkAccountName(account.name, current, account.id);
           if (problem) return `${problem} Rename one of them first.`;
           await repo.saveAccount(db, { ...account, archived: false });
           return null;
@@ -273,13 +284,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const tidy = tidyTxn(txn, current);
           const problem = checkTxn(tidy, current);
           if (problem) return problem;
-          await repo.saveTxn(db, tidy);
+          // The statement tick is never set from a screen's copy of the entry.
+          // It is kept only while the facts a statement shows stay the same.
+          const before = current.txns.find((t) => t.id === tidy.id);
+          const sameOnStatement =
+            !!before &&
+            before.type === tidy.type &&
+            before.date === tidy.date &&
+            before.amountCents === tidy.amountCents &&
+            before.accountId === tidy.accountId &&
+            before.toAccountId === tidy.toAccountId;
+          const toSave = { ...tidy, statementDate: sameOnStatement ? before.statementDate : null };
+          await db.withTransactionAsync(() => repo.saveTxn(db, toSave));
           return null;
         }),
 
       removeTxn: (txnId) =>
         change(async (db) => {
-          await repo.deleteTxn(db, txnId);
+          await db.withTransactionAsync(() => repo.deleteTxn(db, txnId));
+          return null;
+        }),
+
+      tickOnStatement: (ticks) =>
+        change(async (db) => {
+          await db.withTransactionAsync(async () => {
+            for (const tick of ticks) await repo.setStatementDate(db, tick.txnId, tick.statementDate);
+          });
           return null;
         }),
 

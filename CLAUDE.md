@@ -24,6 +24,11 @@ The owner is a **coding beginner** and uses this project to learn.
 - Investments: only the money moved in counts in the budget. The value shows
   under net worth. The app will fetch prices itself (not built yet).
 - Data on the phone for now (SQLite). No server yet.
+- The owner said "not yet" to a build that installs without Expo Go
+  (26 Dec 2026). Do not add one unless he asks.
+- Split bills: a person's tab counts as in-budget money, like a card. So
+  money owed to the owner still counts in his plan. This was the builder's
+  choice. The owner has been asked whether he wants it the other way.
 
 ## Rules that protect the money (non-negotiable)
 
@@ -44,6 +49,16 @@ The owner is a **coding beginner** and uses this project to learn.
   one. Removing twice must change nothing (there is a test for it).
 - **No entry before an account's start day.** The opening balance already
   includes those days. `checkTxn` refuses it and says why.
+- **Reading never saves.** `alerts.ts` and `statement.ts` only read. What
+  they find goes to the Add screen as a suggestion. The tested save path does
+  the writing, after the owner taps Save.
+- **A file cannot always say what it means.** A date such as 03/04/2026 and
+  a single Amount column can each be read two ways. The statement code says
+  "unclear" and the screen asks. Never guess.
+- **Statement matches are one to one**, and a ticked entry keeps the date of
+  the line it matched (`statementDate`), so it can never match another line.
+- **No real statements, bank messages or account details in the repo.** Tests
+  use made-up samples only.
 
 ## Two traps already hit once
 
@@ -52,6 +67,17 @@ The owner is a **coding beginner** and uses this project to learn.
   minute. A screen that works it out itself can show yesterday after midnight.
 - **The React Compiler is off** (`app.json`). It cached "today" inside screens
   that stayed open. Do not turn it back on without re-testing that.
+
+## Smaller things worth knowing
+
+- **No regex lookbehind** (`(?<=` or `(?<!`). Phones run the code on an engine
+  called Hermes, and no session has been able to test it there. Capture the
+  character in front instead.
+- **Anything in a link is untrusted.** The Add screen can be opened with
+  values in the address. Each is checked, and a repeated name arrives as a
+  list, which is ignored.
+- A person is saved in the `accounts` table as kind `cash` with `person = 1`.
+  `repo.ts` turns that into kind `person`. See step 2 in `schema.ts` for why.
 
 ## Before saying a change works
 

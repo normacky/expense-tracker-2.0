@@ -4,6 +4,9 @@
  * Every account with its balance, and net worth on top. Everyday accounts
  * are part of the budget. Investment accounts are listed apart, because
  * their value is not money to spend.
+ *
+ * People you split bills with are listed here too. Each has a tab: what
+ * they owe you, or what you owe them.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,7 +17,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Divider, Label, Page, Scroll, TabTitle } from '@/components/ui';
 import { accountBalances, moneySummary } from '@/engine/budget';
 import { formatCents } from '@/engine/money';
-import { isInBudget, type Account, type AccountKind } from '@/engine/types';
+import { isInBudget, isPerson, type Account, type AccountKind } from '@/engine/types';
 import { useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -24,7 +27,15 @@ const KIND: Record<AccountKind, { label: string; icon: keyof typeof Ionicons.gly
   cash: { label: 'Cash', icon: 'cash-outline' },
   card: { label: 'Card', icon: 'card-outline' },
   investment: { label: 'Investment', icon: 'trending-up-outline' },
+  person: { label: 'Person', icon: 'person-outline' },
 };
+
+/** The small line under a person's name: who owes whom. */
+function tabWords(balance: number): string {
+  if (balance > 0) return 'owes you';
+  if (balance < 0) return 'you owe';
+  return 'all settled';
+}
 
 export default function AccountsScreen() {
   const { ledger } = useStore();
@@ -32,7 +43,8 @@ export default function AccountsScreen() {
   const summary = useMemo(() => moneySummary(ledger), [ledger]);
 
   const open = ledger.accounts.filter((a) => !a.archived);
-  const everyday = open.filter(isInBudget);
+  const people = open.filter(isPerson);
+  const everyday = open.filter((a) => isInBudget(a) && !isPerson(a));
   const investments = open.filter((a) => !isInBudget(a));
   // Closed accounts stay listed, so nothing is ever counted without being shown.
   const closed = ledger.accounts.filter((a) => a.archived);
@@ -60,6 +72,12 @@ export default function AccountsScreen() {
               <Text style={type.amount}>{formatCents(summary.investedCents)}</Text>
             </View>
           </View>
+          {summary.owedToYouCents > 0 || summary.youOweCents > 0 ? (
+            <Text style={[type.small, styles.owed]}>
+              “In your budget” counts {formatCents(summary.owedToYouCents)} that others owe you
+              {summary.youOweCents > 0 ? ` and takes off ${formatCents(summary.youOweCents)} that you owe` : ''}.
+            </Text>
+          ) : null}
         </Card>
 
         {open.length === 0 ? (
@@ -77,6 +95,13 @@ export default function AccountsScreen() {
         ) : null}
 
         <Button kind="quiet" label="Add an account" onPress={() => router.push('/account/new')} />
+
+        <Group title="People · split bills and paybacks" accounts={people} balances={balances} />
+        <Button
+          kind="quiet"
+          label="Add a person"
+          onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new', kind: 'person' } })}
+        />
 
         <Group title="Closed" accounts={closed} balances={balances} />
       </Scroll>
@@ -109,11 +134,14 @@ function Group({ title, accounts, balances }: { title: string; accounts: Account
                     {account.joint ? <Text style={styles.pill}>Joint</Text> : null}
                   </View>
                   <Text style={type.small}>
-                    {KIND[account.kind].label}
+                    {isPerson(account) ? tabWords(balance) : KIND[account.kind].label}
                     {account.kind === 'card' && balance < 0 ? ' · you owe' : ''}
                   </Text>
                 </View>
-                <Text style={[type.amount, balance < 0 && { color: colors.red }]}>{formatCents(balance)}</Text>
+                {/* A person's tab shows the amount without a minus: the words say which way it runs. */}
+                <Text style={[type.amount, balance < 0 && { color: colors.red }]}>
+                  {formatCents(isPerson(account) ? Math.abs(balance) : balance)}
+                </Text>
               </Pressable>
             </View>
           );
@@ -126,6 +154,7 @@ function Group({ title, accounts, balances }: { title: string; accounts: Account
 const styles = StyleSheet.create({
   totals: { flexDirection: 'row', marginTop: space.lg, gap: space.md },
   total: { flex: 1, gap: 2 },
+  owed: { marginTop: space.md },
   empty: { color: colors.muted, textAlign: 'center', paddingVertical: space.lg },
   list: { paddingVertical: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },

@@ -74,13 +74,44 @@ const MIGRATIONS: string[] = [
 
   CREATE INDEX transactions_by_date ON transactions (date);
   `,
+
+  // Step 2: split bills, "mine / theirs / ours" labels, and statement ticks.
+  //
+  // This step only ADDS things. No table is rebuilt, so data saved by the
+  // first version cannot be harmed by it.
+  //
+  // A person's tab is stored as a row in "accounts" with person = 1. The
+  // first version's rule for "kind" only allows four words, and rebuilding a
+  // table that other tables point to is risky. So a tab is saved with
+  // kind 'cash' plus this flag, and repo.ts turns that back into 'person'.
+  `
+  ALTER TABLE accounts ADD COLUMN person INTEGER NOT NULL DEFAULT 0 CHECK (person IN (0, 1));
+
+  ALTER TABLE transactions ADD COLUMN whose TEXT CHECK (whose IN ('mine', 'theirs', 'ours'));
+  -- The date of the statement line this entry was matched to. Empty until it is matched.
+  ALTER TABLE transactions ADD COLUMN statement_date TEXT
+    CHECK (statement_date IS NULL OR statement_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]');
+
+  -- "Of this expense, this person owes me this much." One row per person per expense.
+  CREATE TABLE shares (
+    txn_id    TEXT NOT NULL REFERENCES transactions (id),
+    person_id TEXT NOT NULL REFERENCES accounts (id),
+    cents     INTEGER NOT NULL
+              CHECK (typeof(cents) = 'integer' AND cents BETWEEN 1 AND 99999999999),
+    PRIMARY KEY (txn_id, person_id)
+  );
+  `,
 ];
 
 /** How many steps this version of the app knows. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-/** Brings the database up to date. Safe to run every time the app opens. */
-export async function migrate(db: Db): Promise<void> {
+/**
+ * Brings the database up to date. Safe to run every time the app opens.
+ * `upTo` is only for the automatic tests, which use it to build an older
+ * database and then check that upgrading it keeps the data.
+ */
+export async function migrate(db: Db, upTo: number = SCHEMA_VERSION): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
   const done = row?.user_version ?? 0;
 
@@ -88,13 +119,13 @@ export async function migrate(db: Db): Promise<void> {
     // The data was written by a newer version of the app. Guessing would risk the data.
     throw new Error('This data was saved by a newer version of the app. Please update the app.');
   }
-  if (done === SCHEMA_VERSION) return;
+  if (done >= upTo) return;
 
   // All new steps and the step counter change together, or not at all.
   await db.withTransactionAsync(async () => {
-    for (let step = done; step < SCHEMA_VERSION; step++) {
+    for (let step = done; step < upTo; step++) {
       await db.execAsync(MIGRATIONS[step]);
     }
-    await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    await db.execAsync(`PRAGMA user_version = ${upTo}`);
   });
 }

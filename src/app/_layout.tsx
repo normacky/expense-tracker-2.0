@@ -48,6 +48,8 @@ export default function RootLayout() {
           <Stack.Screen name="assign/[bucketId]" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="bucket/[id]" />
           <Stack.Screen name="account/[id]" />
+          <Stack.Screen name="alert" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="statement" />
         </Stack>
       </StartupGate>
       <StatusBar style="dark" />

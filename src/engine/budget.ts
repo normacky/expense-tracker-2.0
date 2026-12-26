@@ -31,6 +31,12 @@
  *    from a bucket, like spending. Moving money back OUT lands in
  *    "Left to assign". The investment's value itself is never money to spend.
  *
+ * 7. SPLIT BILLS. When you pay a bill for a group, only YOUR share is spent
+ *    from the bucket. Each other person's share goes onto their tab: they owe
+ *    you that much. A tab is part of the budget, like a card, so being paid
+ *    back is just money moving from the tab to your bank. It changes nothing
+ *    in the plan (rule 5).
+ *
  * HOW CARRY-OVER IS WORKED OUT
  *
  * Nothing is "rolled over" and saved at month end. A bucket's balance in any
@@ -40,7 +46,7 @@
  */
 
 import { monthOf } from './dates';
-import { isInBudget, type Account, type Bucket, type Ledger, type Txn } from './types';
+import { isInBudget, isPerson, sharesTotal, type Account, type Bucket, type Ledger, type Txn } from './types';
 
 /** One bucket's numbers for one month. */
 export interface BucketMonth {
@@ -92,14 +98,16 @@ function add(map: Map<string, number>, key: string, cents: number) {
   map.set(key, (map.get(key) ?? 0) + cents);
 }
 
-/** Rules 1, 3, 5 and 6 for a single transaction. */
+/** Rules 1, 3, 5, 6 and 7 for a single transaction. */
 export function budgetEffect(txn: Txn, accounts: Map<string, Account>): BudgetEffect {
   const from = accounts.get(txn.accountId);
   if (!from) return NO_EFFECT;
 
   if (txn.type === 'expense') {
-    return isInBudget(from) && txn.bucketId
-      ? { kind: 'spend', bucketId: txn.bucketId, cents: txn.amountCents }
+    // Rule 7: on a split bill, only your own share is spent from the bucket.
+    const ownShare = txn.amountCents - sharesTotal(txn);
+    return isInBudget(from) && txn.bucketId && ownShare > 0
+      ? { kind: 'spend', bucketId: txn.bucketId, cents: ownShare }
       : NO_EFFECT;
   }
 
@@ -233,6 +241,8 @@ export function accountBalances(ledger: Ledger): Map<string, number> {
       add(balances, txn.accountId, txn.amountCents);
     } else if (txn.type === 'expense') {
       add(balances, txn.accountId, -txn.amountCents);
+      // Rule 7: each other person's share lands on their tab. They owe it to you.
+      for (const share of txn.shares) add(balances, share.personId, share.cents);
     } else if (txn.toAccountId) {
       add(balances, txn.accountId, -txn.amountCents);
       add(balances, txn.toAccountId, txn.amountCents);
@@ -242,7 +252,13 @@ export function accountBalances(ledger: Ledger): Map<string, number> {
 }
 
 export interface MoneySummary {
-  /** Cash + bank − card debt. The money the plan runs on. */
+  /** Cash + bank − card debt. The money that is really in your own accounts. */
+  everydayCents: number;
+  /** Added up across people whose tab is above zero: what others owe you. */
+  owedToYouCents: number;
+  /** Added up across people whose tab is below zero: what you owe others. */
+  youOweCents: number;
+  /** everyday + owed to you − you owe. The money the plan runs on. */
   inBudgetCents: number;
   /** Total in investment accounts. */
   investedCents: number;
@@ -252,22 +268,44 @@ export interface MoneySummary {
 
 export function moneySummary(ledger: Ledger): MoneySummary {
   const balances = accountBalances(ledger);
-  let inBudgetCents = 0;
+  let everydayCents = 0;
+  let owedToYouCents = 0;
+  let youOweCents = 0;
   let investedCents = 0;
   for (const account of ledger.accounts) {
     const balance = balances.get(account.id) ?? 0;
-    if (isInBudget(account)) inBudgetCents += balance;
-    else investedCents += balance;
+    if (isPerson(account)) {
+      if (balance > 0) owedToYouCents += balance;
+      else youOweCents += -balance;
+    } else if (isInBudget(account)) {
+      everydayCents += balance;
+    } else {
+      investedCents += balance;
+    }
   }
-  return { inBudgetCents, investedCents, netWorthCents: inBudgetCents + investedCents };
+  const inBudgetCents = everydayCents + owedToYouCents - youOweCents;
+  return {
+    everydayCents, owedToYouCents, youOweCents, inBudgetCents, investedCents,
+    netWorthCents: inBudgetCents + investedCents,
+  };
+}
+
+/**
+ * An account's balance at the end of one day. Used to compare with the
+ * closing balance printed on a statement.
+ */
+export function accountBalanceOn(ledger: Ledger, accountId: string, date: string): number {
+  const upToThen = { ...ledger, txns: ledger.txns.filter((txn) => txn.date <= date) };
+  return accountBalances(upToThen).get(accountId) ?? 0;
 }
 
 /**
  * THE BOOKS CHECK
  *
- * One fact must always be true: the money in your everyday accounts equals
- * "Left to assign" plus what every bucket holds. If the two sides ever
- * differ, a rule above is broken somewhere.
+ * One fact must always be true: the money in your everyday accounts, plus
+ * what others owe you, minus what you owe them, equals "Left to assign" plus
+ * what every bucket holds. If the two sides ever differ, a rule above is
+ * broken somewhere.
  *
  * Returns the gap in cents. It must always be 0.
  */
@@ -316,7 +354,12 @@ export function bucketHasHistory(ledger: Ledger, bucketId: string): boolean {
   );
 }
 
-/** True when any transaction touches the account. */
+/** True when any transaction touches the account, or a split bill names this person. */
 export function accountHasHistory(ledger: Ledger, accountId: string): boolean {
-  return ledger.txns.some((txn) => txn.accountId === accountId || txn.toAccountId === accountId);
+  return ledger.txns.some(
+    (txn) =>
+      txn.accountId === accountId ||
+      txn.toAccountId === accountId ||
+      txn.shares.some((share) => share.personId === accountId)
+  );
 }

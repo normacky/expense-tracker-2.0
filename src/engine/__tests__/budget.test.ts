@@ -8,7 +8,7 @@ import {
   moneySummary,
 } from '../budget';
 import type { Ledger } from '../types';
-import { account, assign, bucket, expense, income, ledger, transfer } from './helpers';
+import { account, assign, bucket, expense, income, ledger, person, splitExpense, transfer } from './helpers';
 
 /** Finds one bucket's row in a month's plan. */
 function row(l: Ledger, month: string, bucketId: string) {
@@ -240,7 +240,7 @@ describe('Investment accounts sit outside the budget', () => {
   it('their value is not money to assign, but it is part of net worth', () => {
     const l = ledger({ accounts: [bank, broker] });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(500000);
-    expect(moneySummary(l)).toEqual({ inBudgetCents: 500000, investedCents: 2000000, netWorthCents: 2500000 });
+    expect(moneySummary(l)).toMatchObject({ inBudgetCents: 500000, investedCents: 2000000, netWorthCents: 2500000 });
   });
 
   it('only the monthly amount you invest counts in the budget, paid from a bucket', () => {
@@ -252,7 +252,7 @@ describe('Investment accounts sit outside the budget', () => {
     });
     expect(row(l, '2026-01', investing.id)).toMatchObject({ spentCents: 100000, availableCents: 0 });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(400000);
-    expect(moneySummary(l)).toEqual({ inBudgetCents: 400000, investedCents: 2100000, netWorthCents: 2500000 });
+    expect(moneySummary(l)).toMatchObject({ inBudgetCents: 400000, investedCents: 2100000, netWorthCents: 2500000 });
   });
 
   it('money taken back out of investments lands in Left to assign', () => {
@@ -413,16 +413,28 @@ describe('The books check: accounts and plan always agree', () => {
       const assignments = buckets.flatMap((b) =>
         ['2026-01', '2026-04', '2026-09'].map((m) => assign(b, m, Math.floor(random() * 80000) - 10000))
       );
+      const people = [person('P1'), person('P2')];
       const txns = Array.from({ length: 40 }, () => {
-        const kind = Math.floor(random() * 6);
+        const kind = Math.floor(random() * 10);
         if (kind === 0) return income(pick(everyday), day(), cents());
         if (kind === 1) return income(pick(invest), day(), cents());
         if (kind === 2) return transfer(everyday[0], everyday[2], day(), cents());
         if (kind === 3) return transfer(pick(everyday), invest[0], day(), cents(), pick(buckets));
         if (kind === 4) return transfer(invest[0], pick(everyday), day(), cents());
+        // Split bills, friends paying, and paybacks both ways.
+        if (kind === 5) {
+          // A bill split three ways: two people owe a random part each, and the parts fit in the bill.
+          const total = 3 + Math.floor(random() * 500000);
+          const first = 1 + Math.floor(random() * (total / 3));
+          const second = 1 + Math.floor(random() * (total / 3));
+          return splitExpense(pick(everyday), pick(buckets), day(), total, [[people[0], first], [people[1], second]]);
+        }
+        if (kind === 6) return expense(pick(people), pick(buckets), day(), cents());
+        if (kind === 7) return transfer(pick(people), pick(everyday), day(), cents());
+        if (kind === 8) return transfer(pick(everyday), pick(people), day(), cents());
         return expense(pick(everyday), pick(buckets), day(), cents());
       });
-      const l = ledger({ accounts: [...everyday, ...invest], buckets, assignments, txns });
+      const l = ledger({ accounts: [...everyday, ...invest, ...people], buckets, assignments, txns });
       expect(booksGapCents(l)).toBe(0);
     }
   });

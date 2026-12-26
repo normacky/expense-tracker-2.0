@@ -11,8 +11,17 @@
  * Where money sits.
  * - cash, bank, card: everyday accounts. Their money is part of the budget.
  * - investment: tracked for net worth only. Its value is NOT money to spend.
+ * - person: someone you split bills with. Their "tab" is a running total.
+ *   Above zero, they owe you. Below zero, you owe them. A tab is part of the
+ *   budget, like a card: money owed to you still counts as yours.
  */
-export type AccountKind = 'cash' | 'bank' | 'card' | 'investment';
+export type AccountKind = 'cash' | 'bank' | 'card' | 'investment' | 'person';
+
+/**
+ * A person's tab has no starting balance and no "as of" day, so it uses this
+ * fixed early day. Entries with a person can then carry any date.
+ */
+export const PERSON_START = '2000-01-01';
 
 export interface Account {
   id: string;
@@ -52,6 +61,17 @@ export interface Assignment {
 
 export type TxnType = 'expense' | 'income' | 'transfer';
 
+/** A label for whose spending an entry is: yours, your partner's, or shared. */
+export type Whose = 'mine' | 'theirs' | 'ours';
+
+/** One other person's part of a bill you paid. They owe you this much. */
+export interface Share {
+  /** The person's tab (an account of kind 'person'). */
+  personId: string;
+  /** Always more than zero. */
+  cents: number;
+}
+
 /** One thing that happened to your money. "Txn" is short for transaction. */
 export interface Txn {
   id: string;
@@ -79,6 +99,23 @@ export interface Txn {
    */
   foreignCurrency: string | null;
   foreignCents: number | null;
+  /**
+   * Whose spending this is. Empty means "not chosen": the app then goes by
+   * the account (a joint account counts as "ours", any other as "mine").
+   */
+  whose: Whose | null;
+  /**
+   * A split bill: the parts of this expense that other people owe you.
+   * Your own share is the amount minus all of these. Empty for a normal entry.
+   */
+  shares: Share[];
+  /**
+   * Set once this entry was matched to a line on a bank or card statement:
+   * the date printed on that line. Empty until then.
+   * Keeping the date (not just a yes) means one entry can never vouch for a
+   * second, different line on a later statement.
+   */
+  statementDate: string | null;
   /** The exact moment it was saved. Used to order entries made on the same day. */
   createdAt: string;
 }
@@ -93,7 +130,17 @@ export interface Ledger {
 
 export const EMPTY_LEDGER: Ledger = { accounts: [], buckets: [], assignments: [], txns: [] };
 
-/** Everyday accounts are in the budget. Investment accounts are not. */
+/** Everyday accounts and people's tabs are in the budget. Investment accounts are not. */
 export function isInBudget(account: Pick<Account, 'kind'>): boolean {
   return account.kind !== 'investment';
+}
+
+/** True for a person's tab. */
+export function isPerson(account: Pick<Account, 'kind'> | undefined): boolean {
+  return account?.kind === 'person';
+}
+
+/** The parts of an expense that other people owe, added up. */
+export function sharesTotal(txn: Pick<Txn, 'shares'>): number {
+  return txn.shares.reduce((sum, share) => sum + share.cents, 0);
 }

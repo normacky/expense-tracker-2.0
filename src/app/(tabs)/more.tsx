@@ -1,11 +1,13 @@
 /**
  * MORE
  *
- * The housekeeping screen: where the data lives, a self-check of the sums,
- * example data to play with, and a way to start over.
+ * The housekeeping screen: two tools (read a bank alert, check a statement),
+ * where the data lives, a self-check of the sums, example data to play with,
+ * and a way to start over.
  */
 
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Text } from 'react-native';
 
@@ -32,6 +34,16 @@ export default function MoreScreen() {
         {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
         <Card style={{ gap: space.sm }}>
+          <Text style={type.heading}>Tools</Text>
+          <Text style={type.body}>
+            Paste a payment alert from your bank and the app fills in the entry. Or open a statement and the app
+            checks your entries against it.
+          </Text>
+          <Button kind="quiet" label="Read a bank alert" onPress={() => router.push('/alert')} />
+          <Button kind="quiet" label="Check a statement" onPress={() => router.push('/statement')} />
+        </Card>
+
+        <Card style={{ gap: space.sm }}>
           <Text style={type.heading}>Your data</Text>
           <Text style={type.body}>
             Everything is saved on this phone only. It is not backed up yet. If you delete the app, the data
@@ -44,8 +56,8 @@ export default function MoreScreen() {
           <Text style={type.heading}>Books check</Text>
           {gap === 0 ? (
             <Notice tone="good">
-              All good. The money in your everyday accounts equals Left to assign plus what your buckets
-              hold, to the cent.
+              All good. The money in your everyday accounts, with what others owe you added and what you owe
+              taken off, equals Left to assign plus what your buckets hold, to the cent.
             </Notice>
           ) : (
             <Notice tone="bad">
@@ -82,7 +94,7 @@ export default function MoreScreen() {
         </Card>
 
         <Text style={[type.small, { textAlign: 'center' }]}>
-          Buckets {Constants.expoConfig?.version ?? ''} · first version
+          Buckets {Constants.expoConfig?.version ?? ''}
         </Text>
       </Scroll>
     </Page>

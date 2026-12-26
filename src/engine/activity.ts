@@ -6,8 +6,10 @@
  * included.
  */
 
-import { centsToInput } from './money';
-import type { Ledger, Txn } from './types';
+import { budgetEffect } from './budget';
+import { centsToInput, formatCents } from './money';
+import { isPerson, sharesTotal, type Ledger, type Txn, type Whose } from './types';
+import { whoseLabel, whoseOf } from './whose';
 
 export interface ActivityRow {
   txn: Txn;
@@ -19,6 +21,10 @@ export interface ActivityRow {
   emoji: string;
   /** Minus for money out, plus for money in, zero-sign for transfers. */
   signedCents: number;
+  /** Mine, theirs or ours. Only set on entries that spend from a bucket. */
+  whose: Whose | null;
+  /** Extra words the search box should find: people in a split, and the label. */
+  searchWords: string;
 }
 
 export interface DayGroup {
@@ -32,13 +38,30 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
   const bucket = ledger.buckets.find((b) => b.id === txn.bucketId);
   const accountName = account?.name ?? 'Unknown account';
 
+  // The label only applies to entries that spend from a bucket.
+  const spends = budgetEffect(txn, new Map(ledger.accounts.map((a) => [a.id, a]))).kind === 'spend';
+  const whose = spends ? whoseOf(txn, ledger.accounts) : null;
+  const people = txn.shares.map((share) => ledger.accounts.find((a) => a.id === share.personId)?.name ?? '');
+  const searchWords = [whose ? whoseLabel(whose) : '', people.length > 0 ? 'split' : '', ...people].join(' ');
+
   if (txn.type === 'expense') {
+    const owedByOthers = sharesTotal(txn);
     return {
       txn,
       title: txn.payee || bucket?.name || 'Expense',
-      detail: [bucket?.name, accountName].filter(Boolean).join(' · '),
+      detail: [
+        bucket?.name,
+        // On a split bill, your share comes before the account, so a narrow screen never cuts it off.
+        owedByOthers > 0 ? `your share ${formatCents(txn.amountCents - owedByOthers)}` : null,
+        // A friend paid and you owe them your share.
+        isPerson(account) ? `${accountName} paid` : accountName,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       emoji: bucket?.emoji ?? '🧾',
       signedCents: -txn.amountCents,
+      whose,
+      searchWords,
     };
   }
   if (txn.type === 'income') {
@@ -48,15 +71,27 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
       detail: accountName,
       emoji: '💰',
       signedCents: txn.amountCents,
+      whose,
+      searchWords,
     };
   }
-  const route = `${accountName} → ${toAccount?.name ?? 'Unknown account'}`;
+  const toName = toAccount?.name ?? 'Unknown account';
+  const route = `${accountName} → ${toName}`;
+  // Money moving between you and a person is a payback, one way or the other.
+  const paybackTitle =
+    isPerson(account) && !isPerson(toAccount)
+      ? `${accountName} paid you back`
+      : !isPerson(account) && isPerson(toAccount)
+        ? `You paid ${toName}`
+        : null;
   return {
     txn,
-    title: txn.payee || 'Transfer',
+    title: txn.payee || paybackTitle || 'Transfer',
     detail: bucket ? `${route} · ${bucket.name}` : route,
-    emoji: bucket?.emoji ?? '🔁',
+    emoji: bucket?.emoji ?? (paybackTitle ? '🤝' : '🔁'),
     signedCents: 0,
+    whose,
+    searchWords,
   };
 }
 
@@ -69,17 +104,22 @@ function matches(row: ActivityRow, words: string[]): boolean {
     row.txn.note,
     row.txn.date,
     centsToInput(row.txn.amountCents),
+    row.searchWords,
   ]
     .join(' ')
     .toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
 
-/** All transactions as rows, newest first, filtered by the search text. */
-export function activityRows(ledger: Ledger, search: string = ''): ActivityRow[] {
+/**
+ * All transactions as rows, newest first, filtered by the search text.
+ * Pass `whose` to keep only the entries under one label.
+ */
+export function activityRows(ledger: Ledger, search: string = '', whose: Whose | null = null): ActivityRow[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return ledger.txns
     .map((txn) => describe(txn, ledger))
+    .filter((row) => (whose ? row.whose === whose : true))
     .filter((row) => matches(row, words))
     .sort(
       (a, b) => b.txn.date.localeCompare(a.txn.date) || b.txn.createdAt.localeCompare(a.txn.createdAt)

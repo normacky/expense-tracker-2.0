@@ -3,8 +3,11 @@
 A budgeting app for Android and iPhone. You give every dollar a job by putting
 it into a **bucket** (Groceries, Transport, Fun). Spending draws a bucket down.
 
-This is the **first version**. It has buckets, accounts, adding entries, and a
-list of everything that happened. All data is saved on the phone.
+It has buckets, accounts, adding entries, and a list of everything that
+happened. On top of that it can split a bill with other people, label
+spending as mine, theirs or ours, fill in an entry from a bank alert, and
+check your entries against a bank or card statement. All data is saved on the
+phone.
 
 ## Try it on your phone
 
@@ -49,15 +52,91 @@ computer. It can be lost if Expo Go is cleared or reinstalled, if you run the
 project from another computer, or if you log in to an Expo account later.
 Keep real records for the version you can install by itself (not built yet).
 
-## What the first version does
+## What it does
 
 | Screen | What it is for |
 | --- | --- |
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
-| **+** | Add an expense, income, or a transfer between two of your accounts. |
-| **Activity** | Every entry, newest first. One search box covers every account. Tap an entry to change or delete it. |
-| **Accounts** | Each account with its balance, and your net worth on top. Closed accounts are listed at the bottom and can be reopened. |
-| **More** | Where the data lives, a self-check of the sums, example data, and a way to erase everything. |
+| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine, ours or theirs. |
+| **Activity** | Every entry, newest first. One search box covers every account. This month's spending shows as Mine, Ours and Theirs. Tap one to see only those. A green tick marks an entry seen on a statement. |
+| **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. Closed accounts are at the bottom and can be reopened. |
+| **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
+
+## The four newer features
+
+### Split bills and paybacks
+
+1. On **Accounts**, tap **Add a person** and give a name.
+2. Tap **+**, enter the whole bill, pick the account and the bucket.
+3. Under **Split with**, tap each person. The bill is split evenly. Type over a
+   grey amount to set that person's share yourself.
+4. Save. Only **your own share** leaves the bucket. Each other share goes on
+   that person's tab.
+
+Tap a person on **Accounts** to see their tab. Three buttons there cover the
+rest: they paid you back, you paid them back, or they paid for something of
+yours.
+
+Good to know:
+
+- Money others owe you **still counts in your plan**, the same way a card's
+  debt counts. Plan and Accounts both say how much that is. It is not in your
+  bank until they pay.
+- A tab always starts at zero. There is no way yet to enter an old debt.
+
+### Mine, theirs, ours
+
+Each spending entry has a label. If you do not pick one, a joint account
+means **ours** and any other account means **mine**. The label never changes
+a bucket or a balance. On a split bill, only your own share is counted.
+
+### Entries from bank alerts
+
+On **More**, tap **Read a bank alert**. Paste the text of a payment alert. The
+app reads the amount, the shop, the date and the card, and opens the Add
+screen with them filled in. **You** check it and save it. Nothing is saved
+before that. The text is not sent anywhere and not kept.
+
+What works where:
+
+- **Pasting an alert works on Android and iPhone, in Expo Go, today.**
+- **The app reading alerts by itself is not built.** On Android it is
+  possible, but only in an app installed by itself, not in Expo Go. On iPhone
+  it is not possible: Apple gives an app no way to read your texts or another
+  app's alerts.
+- The app can be opened by a link with the details in it, such as
+  `buckets://add?amount=12.50&payee=Kopi%20Place`. Apple's Shortcuts app (when
+  you tap a card in Apple Wallet) or an Android automation app could use that.
+  This also needs the app installed by itself, so it is **not tested yet**.
+- An alert in another currency is not converted. You type the S$ amount.
+- A shop you have entered before starts on the bucket you used last time.
+- Name an account with the last four digits of its card, such as "Visa 1234",
+  and an alert for that card picks the account for you.
+
+### Check a statement
+
+On **More**, tap **Check a statement**.
+
+1. Pick the account the statement is for.
+2. Choose the statement file. It must be a **CSV** file. Most banks offer
+   that under "Download" or "Export".
+3. If the file does not settle it, the app asks one or two short questions:
+   which way a date such as 03/04/2026 reads, and whether a plus amount is
+   money out or money in.
+4. You get three lists: lines **matched** to an entry, lines **not in the
+   app** (tap one to add it), and entries **only in the app** (tap one to
+   look).
+5. Type the statement's closing balance to compare it with the app's.
+6. Tap **Tick the matched entries** to mark them. A ticked entry can never
+   stand in for a different line on a later statement.
+
+Good to know:
+
+- A line matches an entry with the same amount, to the cent, dated within 8
+  days. Every match is one to one.
+- **PDF, Excel and photos are not read yet.** Only CSV.
+- Missing lines are added one at a time, because each needs a bucket.
+- The file is read on the phone. It is not sent anywhere and not kept.
 
 ## The money rules, in plain words
 
@@ -78,6 +157,10 @@ Keep real records for the version you can install by itself (not built yet).
    net worth, but it is not money to spend. Money you move **into** one is
    paid from a bucket, like spending. Money you move back **out** lands in
    Left to assign.
+7. **On a split bill, only your own share is spent from the bucket.** Each
+   other person's share goes on their tab. A tab is part of the budget, like a
+   card. So being paid back only moves money from the tab to your bank. It
+   changes nothing in the plan.
 
 A **joint account** counts in full, so the app matches the real bank balance.
 
@@ -98,7 +181,7 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `split.ts` splits a bill. `whose.ts` is the labels. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
 | `src/store` | **The link** between screens and storage. Screens read data from here and send changes here. |
 | `src/app` | **The screens.** Each file is one screen. The folder layout is the app's navigation. |
@@ -129,18 +212,31 @@ Every file starts with a short note saying what it does and why.
   delete". No pop-up.
 - **Room for another currency is already in the storage.** Each entry has two
   empty columns for "paid in another currency". No screen uses them yet.
+- **A person's tab works like an account.** So paybacks reuse the transfer
+  rules that were already tested, and the books check covers tabs too.
+- **Reading never saves.** An alert or a statement line only fills in the Add
+  screen. A guess about money becomes a fact only when you tap Save.
+- **A statement tick remembers the line's date.** That is how one entry can
+  never vouch for two different lines.
+- **New storage only adds, never rebuilds.** The second storage step adds
+  columns and one table. Data saved by the first version is kept, and a check
+  proves it.
 
 ## Checks
 
 ```
-npm test            # 107 automatic checks of the rules and the storage
+npm test            # 238 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
 One check deserves a mention. The **books check** proves that the money in
-your everyday accounts always equals Left to assign plus what the buckets
-hold, to the cent. It runs in the tests on 200 random sets of data. The app
-also shows it live under **More**.
+your everyday accounts, plus what others owe you, minus what you owe them,
+always equals Left to assign plus what the buckets hold, to the cent. It runs
+in the tests on 200 random sets of data, split bills and paybacks included.
+The app also shows it live under **More**.
+
+The sample bank alerts and statements in the tests are made up. No real
+statement, account number or bank message is in this repo.
 
 ## Not built yet
 
@@ -153,24 +249,6 @@ also shows it live under **More**.
 - Dark mode
 - An app you can install without Expo Go
 - A card that starts in credit, or a bank account that starts overdrawn
-
-## Ideas noted for later
-
-These are on the list. None is built.
-
-- **Split bills and paybacks.** Pay for a group, mark each person's share, and
-  see who still owes you. Your own share is the only part that counts as your
-  spending.
-- **Entries from bank alerts.** The app reads a bank's payment alert and
-  prepares the entry for you to confirm.
-  - *Android:* possible. The app can read alerts once you give it permission.
-    It needs the app installed by itself. It cannot work inside Expo Go.
-  - *iPhone:* Apple gives an app no way to read your texts or another app's
-    alerts. The route that exists is Apple's own Shortcuts app. It can start
-    the app's "add entry" step when you tap a card in Apple Wallet. You set
-    that up once yourself. Not tested on a device yet.
-- **Mine, yours, ours labels.** Mark each entry as yours, your partner's, or
-  shared, and see totals for each.
-- **Upload a statement and check it.** Give the app a bank or card statement.
-  It matches each line to your entries and shows what is missing, what is
-  extra, and what differs.
+- The app reading bank alerts by itself (Android only, needs the installed app)
+- Statements as PDF, Excel or a photo
+- A starting amount on a person's tab, for a debt from before you used the app

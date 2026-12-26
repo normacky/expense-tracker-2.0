@@ -4,10 +4,18 @@
  * One screen for the three things that can happen to money:
  * - Expense: money out, from an account, charged to a bucket.
  * - Income: money in, to an account. It lands in Left to assign.
- * - Transfer: money moved between two of your own accounts.
+ * - Transfer: money moved between two of your own accounts, or between you
+ *   and a person (a payback).
+ *
+ * An expense can also be SPLIT with other people. You pay the whole bill,
+ * only your own share is charged to the bucket, and each other person's
+ * share goes on their tab.
  *
  * Opened with no id, it adds a new entry. Opened with an id (by tapping an
  * entry in Activity), it edits or deletes that entry.
+ *
+ * A new entry can arrive partly filled in: from a bank alert, from a line on
+ * a statement, or from a person's page. Nothing is saved until Save is tapped.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -20,11 +28,14 @@ import { NumberPad } from '@/components/number-pad';
 import {
   Button, Chip, ChipRow, ConfirmButton, Label, Notice, Page, Scroll, TopBar, useBusy, useKeyboardOpen,
 } from '@/components/ui';
-import { addDays, dayLabel } from '@/engine/dates';
+import { usualBucketId } from '@/engine/alerts';
+import { addDays, dayLabel, isValidDate } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
-import { centsToInput, HOME_CURRENCY, parseCents } from '@/engine/money';
+import { centsToInput, formatCents, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { transferNeedsBucket } from '@/engine/rules';
-import { isInBudget, type Ledger, type Txn, type TxnType } from '@/engine/types';
+import { splitBill } from '@/engine/split';
+import { isInBudget, isPerson, type Ledger, type Txn, type TxnType, type Whose } from '@/engine/types';
+import { WHOSE_CHOICES, whoseOf } from '@/engine/whose';
 import { newId, useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -36,11 +47,21 @@ const TYPES: { value: TxnType; label: string }[] = [
 ];
 
 /**
+ * What the screen can be opened with. A link from outside the app can put
+ * anything here, so each value is checked before use. (A link that repeats a
+ * name, "?amount=1&amount=2", arrives as a list. A list is ignored.)
+ */
+type Params = Partial<Record<'id' | 'type' | 'amount' | 'payee' | 'date' | 'accountId' | 'toAccountId' | 'from', unknown>>;
+
+/** Keeps a value only if it is plain text. */
+const asText = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/**
  * The account a new entry starts on: the everyday account used most recently,
  * because it is usually the same one again.
  */
 function usualAccountId(ledger: Ledger): string | null {
-  const open = ledger.accounts.filter((a) => !a.archived);
+  const open = ledger.accounts.filter((a) => !a.archived && !isPerson(a));
   const everyday = open.filter(isInBudget);
   // ledger.txns is already sorted newest first.
   const recent = ledger.txns.find((t) => everyday.some((a) => a.id === t.accountId));
@@ -53,58 +74,126 @@ function firstOf<T extends { id: string }>(items: T[], id: string | null | undef
 }
 
 export default function AddScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams() as Params;
   const { ledger, today, saveTxn, removeTxn } = useStore();
-  const existing = id ? ledger.txns.find((t) => t.id === id) : undefined;
+  const givenId = asText(params.id);
+  const existing = givenId ? ledger.txns.find((t) => t.id === givenId) : undefined;
+  const cameFrom = asText(params.from);
+
+  // What a new entry was opened with, checked. Anything that is not valid is ignored.
+  const openAccount = (id: string | undefined) => ledger.accounts.find((a) => a.id === id && !a.archived)?.id ?? null;
+  const givenType = TYPES.find((t) => t.value === asText(params.type))?.value;
+  const givenCents = parseCents(asText(params.amount) ?? '');
+  const givenPayee = (asText(params.payee) ?? '').slice(0, 60);
+  const askedDate = asText(params.date);
+  // A date in the future is ignored: no entry has happened yet.
+  const givenDate = askedDate && isValidDate(askedDate) && askedDate <= today ? askedDate : null;
+  const givenAccountId = openAccount(asText(params.accountId));
+  const givenToAccountId = openAccount(asText(params.toAccountId));
 
   // A new entry gets its id once, here. If Save is tapped twice, both taps
   // carry the same id, so the second tap updates the row instead of adding one.
   const [txnId] = useState(() => existing?.id ?? newId());
-  const [kind, setKind] = useState<TxnType>(existing?.type ?? 'expense');
-  const [amountText, setAmountText] = useState(existing ? centsToInput(existing.amountCents) : '');
-  const [bucketId, setBucketId] = useState<string | null>(existing?.bucketId ?? null);
-  const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? usualAccountId(ledger));
+  const [kind, setKind] = useState<TxnType>(existing?.type ?? givenType ?? 'expense');
+  const [amountText, setAmountText] = useState(
+    existing ? centsToInput(existing.amountCents) : givenCents ? centsToInput(givenCents) : ''
+  );
+  // For a shop you have been to before, start on the bucket you used last time.
+  const [bucketId, setBucketId] = useState<string | null>(
+    () => existing?.bucketId ?? (givenPayee ? usualBucketId(ledger, givenPayee) : null)
+  );
+  const [startBucketId] = useState(bucketId);
+  const [pickedAccountId, setAccountId] = useState<string | null>(
+    existing?.accountId ?? givenAccountId ?? usualAccountId(ledger)
+  );
   const [startAccountId] = useState(pickedAccountId);
-  const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? null);
-  const [payee, setPayee] = useState(existing?.payee ?? '');
-  const [date, setDate] = useState(existing?.date ?? today);
+  const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? givenToAccountId);
+  const [payee, setPayee] = useState(existing?.payee ?? givenPayee);
+  const [date, setDate] = useState(existing?.date ?? givenDate ?? today);
+  // The "whose" label. Null means not chosen: the account then decides.
+  const [whosePicked, setWhosePicked] = useState<Whose | null>(existing?.whose ?? null);
+  // The people this bill is split with, and any amount typed for each.
+  const [splitIds, setSplitIds] = useState<string[]>(existing?.shares.map((s) => s.personId) ?? []);
+  const [shareTexts, setShareTexts] = useState<Record<string, string>>(() => {
+    if (!existing || existing.shares.length === 0) return {};
+    // If the saved split was an even one, leave the boxes empty. Then changing
+    // the bill's amount keeps the split even, as it was when it was made.
+    const even = splitBill(existing.amountCents, existing.shares.map((s) => ({ personId: s.personId, customCents: null })));
+    const wasEven = even?.shares.every((s, i) => s.cents === existing.shares[i]?.cents) ?? false;
+    return wasEven ? {} : Object.fromEntries(existing.shares.map((s) => [s.personId, centsToInput(s.cents)]));
+  });
   const [problem, setProblem] = useState<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
   const { busy, run } = useBusy();
 
-  // An entry being edited keeps showing an account or bucket it already uses, even one closed since.
+  // An entry being edited keeps showing an account, person or bucket it already uses, even one closed since.
   const accounts = ledger.accounts.filter(
-    (a) => !a.archived || a.id === existing?.accountId || a.id === existing?.toAccountId
+    (a) =>
+      !a.archived ||
+      a.id === existing?.accountId ||
+      a.id === existing?.toAccountId ||
+      existing?.shares.some((s) => s.personId === a.id)
   );
   const buckets = ledger.buckets.filter((b) => !b.archived || b.id === existing?.bucketId);
+  const people = accounts.filter(isPerson);
 
-  // Spending can only come from an everyday account. Whatever was selected
-  // when the screen opened is listed first.
-  const fromChoices = firstOf(kind === 'expense' ? accounts.filter(isInBudget) : accounts, startAccountId);
+  // Spending comes from an everyday account, or a friend paid. Income never goes to a person.
+  const fromPool =
+    kind === 'expense' ? accounts.filter(isInBudget) : kind === 'income' ? accounts.filter((a) => !isPerson(a)) : accounts;
+  // Whatever was selected when the screen opened is listed first.
+  const fromChoices = firstOf(fromPool, startAccountId);
   // If the picked account is not on offer for this kind of entry, nothing is selected.
   // (Example: an investment account was picked, then the entry was switched to Expense.)
   const accountId = fromChoices.some((a) => a.id === pickedAccountId) ? pickedAccountId : null;
-  const toChoices = firstOf(accounts.filter((a) => a.id !== accountId), existing?.toAccountId);
+  const toChoices = firstOf(accounts.filter((a) => a.id !== accountId), existing?.toAccountId ?? givenToAccountId);
 
   const from = accounts.find((a) => a.id === accountId);
   const to = accounts.find((a) => a.id === toAccountId);
   const needsBucket = kind === 'expense' || (kind === 'transfer' && transferNeedsBucket(from, to));
   // For money going into investments, a bucket named like "Investing" is the likely one, so it leads.
+  // (The bucket chosen when the screen opened leads otherwise, so it is never hidden off-screen.)
   const likelyBucketId =
-    existing?.bucketId ??
+    startBucketId ??
     (kind === 'transfer' ? buckets.find((b) => b.name.toLowerCase().includes('invest'))?.id : undefined);
   const bucketChoices = firstOf(buckets, likelyBucketId);
 
+  // Only a bill you paid yourself can be split.
+  const canSplit = kind === 'expense' && !!from && !isPerson(from);
+  const splitPeople = canSplit ? people.filter((p) => splitIds.includes(p.id)) : [];
+  const amountCents = parseCents(amountText) ?? 0;
+  const typedShares = splitPeople.map((p) => ({
+    personId: p.id,
+    // An empty box means "split evenly". Text that is not an amount is caught on Save.
+    customCents: (shareTexts[p.id] ?? '') === '' ? null : parseCents(shareTexts[p.id]),
+  }));
+  const sharesAreNumbers = typedShares.every((p) => (shareTexts[p.personId] ?? '') === '' || p.customCents !== null);
+  const split = splitPeople.length > 0 && sharesAreNumbers ? splitBill(amountCents, typedShares) : null;
+
+  const whoseShown = whosePicked ?? whoseOf({ whose: null, accountId: accountId ?? '' }, ledger.accounts);
+
+  function togglePerson(personId: string) {
+    setSplitIds((ids) => (ids.includes(personId) ? ids.filter((id) => id !== personId) : [...ids, personId]));
+    setProblem(null);
+  }
+
   async function save() {
-    const amountCents = parseCents(amountText);
-    if (amountCents === null || amountCents === 0) return setProblem('Enter an amount above zero.');
+    const cents = parseCents(amountText);
+    if (cents === null || cents === 0) return setProblem('Enter an amount above zero.');
     if (!accountId) return setProblem('Choose an account.');
+
+    let shares: Txn['shares'] = [];
+    if (splitPeople.length > 0) {
+      if (!sharesAreNumbers) return setProblem('Enter each person’s share as a number, such as 12 or 12.50.');
+      const result = splitBill(cents, typedShares);
+      if (!result) return setProblem('The shares add up to more than the bill.');
+      shares = result.shares;
+    }
 
     const txn: Txn = {
       id: txnId,
       type: kind,
       date,
-      amountCents,
+      amountCents: cents,
       accountId,
       toAccountId,
       bucketId,
@@ -112,6 +201,10 @@ export default function AddScreen() {
       note: existing?.note ?? '',
       foreignCurrency: existing?.foreignCurrency ?? null,
       foreignCents: existing?.foreignCents ?? null,
+      whose: whosePicked,
+      shares,
+      // The store decides whether a statement tick is kept. See store.tsx.
+      statementDate: existing?.statementDate ?? null,
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
 
@@ -129,7 +222,7 @@ export default function AddScreen() {
     router.back();
   }
 
-  if (id && !existing) {
+  if (givenId && !existing) {
     return (
       <Page bottomInset>
         <TopBar title="Entry" onClose={() => router.back()} />
@@ -140,11 +233,38 @@ export default function AddScreen() {
     );
   }
 
+  // A plain-words line for what a transfer with a person means.
+  const paybackHint =
+    kind !== 'transfer' || !from || !to
+      ? null
+      : isPerson(from) && !isPerson(to)
+        ? `${from.name} is paying you back. It goes into ${to.name}.`
+        : !isPerson(from) && isPerson(to)
+          ? `You are paying ${to.name}. It comes out of ${from.name}.`
+          : null;
+
   return (
     <Page bottomInset>
-      <TopBar title={existing ? 'Edit entry' : 'Add'} onClose={() => router.back()} />
+      <TopBar
+        title={existing ? 'Edit entry' : 'Add'}
+        onClose={() => router.back()}
+        right={
+          existing ? null : (
+            <Pressable onPress={() => router.replace('/alert')} hitSlop={12} accessibilityLabel="Read a bank alert">
+              <Ionicons name="clipboard-outline" size={22} color={colors.ink} />
+            </Pressable>
+          )
+        }
+      />
 
       <Scroll style={styles.content}>
+        {cameFrom === 'alert' || cameFrom === 'statement' ? (
+          <Notice>
+            Filled in from {cameFrom === 'alert' ? 'a bank alert' : 'your statement'}. Check it, then save. Nothing is
+            saved until you do.
+          </Notice>
+        ) : null}
+
         {/* Expense / Income / Transfer */}
         <View style={styles.segments}>
           {TYPES.map((option) => (
@@ -177,7 +297,8 @@ export default function AddScreen() {
             {fromChoices.map((account) => (
               <Chip
                 key={account.id}
-                label={account.name}
+                emoji={isPerson(account) ? '🧑' : undefined}
+                label={isPerson(account) && kind === 'expense' ? `${account.name} paid` : account.name}
                 selected={account.id === accountId}
                 onPress={() => {
                   setAccountId(account.id);
@@ -186,6 +307,11 @@ export default function AddScreen() {
               />
             ))}
           </ChipRow>
+          {kind === 'expense' && isPerson(from) ? (
+            <Text style={[type.small, styles.hint]}>
+              {from?.name} paid for this, so you owe {from?.name} this amount. Enter only your own share.
+            </Text>
+          ) : null}
         </View>
 
         {kind === 'transfer' ? (
@@ -195,12 +321,14 @@ export default function AddScreen() {
               {toChoices.map((account) => (
                 <Chip
                   key={account.id}
+                  emoji={isPerson(account) ? '🧑' : undefined}
                   label={account.name}
                   selected={account.id === toAccountId}
                   onPress={() => setToAccountId(account.id)}
                 />
               ))}
             </ChipRow>
+            {paybackHint ? <Text style={[type.small, styles.hint]}>{paybackHint}</Text> : null}
           </View>
         ) : null}
 
@@ -252,6 +380,91 @@ export default function AddScreen() {
           </View>
         </View>
 
+        {needsBucket ? (
+          <View>
+            <Label>Whose spending</Label>
+            <ChipRow>
+              {WHOSE_CHOICES.map((choice) => (
+                <Chip
+                  key={choice.value}
+                  label={choice.label}
+                  selected={whoseShown === choice.value}
+                  onPress={() => setWhosePicked(choice.value)}
+                />
+              ))}
+            </ChipRow>
+          </View>
+        ) : null}
+
+        {canSplit ? (
+          <View>
+            <Label>Split with</Label>
+            <ChipRow>
+              {people.map((person) => (
+                <Chip
+                  key={person.id}
+                  emoji="🧑"
+                  label={person.name}
+                  selected={splitIds.includes(person.id)}
+                  onPress={() => togglePerson(person.id)}
+                />
+              ))}
+              <Chip
+                label="+ Person"
+                selected={false}
+                onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new', kind: 'person' } })}
+              />
+            </ChipRow>
+
+            {splitPeople.length > 0 ? (
+              <View style={styles.splitBox}>
+                {splitPeople.map((person) => {
+                  const even = split?.shares.find((s) => s.personId === person.id)?.cents ?? 0;
+                  return (
+                    <View key={person.id} style={styles.splitRow}>
+                      <Text style={[type.body, styles.splitName]} numberOfLines={1}>
+                        {person.name} owes you
+                      </Text>
+                      <TextInput
+                        value={shareTexts[person.id] ?? ''}
+                        onChangeText={(text) => {
+                          setShareTexts((all) => ({ ...all, [person.id]: text }));
+                          setProblem(null);
+                        }}
+                        // With nothing typed, the box shows the even share in grey.
+                        placeholder={centsToInput(even)}
+                        placeholderTextColor={colors.muted}
+                        keyboardType="decimal-pad"
+                        returnKeyType="done"
+                        accessibilityLabel={`${person.name}'s share`}
+                        style={styles.splitInput}
+                      />
+                    </View>
+                  );
+                })}
+                {split ? (
+                  <Text style={type.small}>
+                    Your own share is {formatCents(split.mineCents)}. Only that is spent from the bucket. A grey
+                    amount is an even share. Type over it to set that person’s share yourself.
+                  </Text>
+                ) : (
+                  <Text style={[type.small, { color: colors.red }]}>
+                    {sharesAreNumbers
+                      ? 'The shares add up to more than the bill.'
+                      : 'Enter each share as a number, such as 12 or 12.50.'}
+                  </Text>
+                )}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {existing?.statementDate ? (
+          <Text style={type.small}>
+            ✓ Seen on a statement. Changing the amount, the date or the account takes the tick off.
+          </Text>
+        ) : null}
+
         {problem ? <Notice tone="bad">{problem}</Notice> : null}
 
         {existing ? (
@@ -280,6 +493,17 @@ const styles = StyleSheet.create({
   },
   amountSymbol: { fontFamily: font.semibold, fontSize: 24, color: colors.muted },
   hint: { paddingTop: space.sm },
+  splitBox: {
+    marginTop: space.sm, padding: space.md, gap: space.sm,
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card,
+  },
+  splitRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  splitName: { flex: 1 },
+  splitInput: {
+    width: 110, height: 40, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line,
+    backgroundColor: colors.bg, paddingHorizontal: space.sm, textAlign: 'right',
+    fontFamily: font.medium, fontSize: 15, color: colors.ink,
+  },
   detailRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   payee: {
     flex: 1, minWidth: 0, height: 46, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line,

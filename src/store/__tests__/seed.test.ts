@@ -1,4 +1,4 @@
-import { booksGapCents, computeBudget } from '../../engine/budget';
+import { accountBalances, booksGapCents, computeBudget } from '../../engine/budget';
 import { addMonths } from '../../engine/dates';
 import { checkTxn, tidyTxn } from '../../engine/rules';
 import { exampleLedger, starterBuckets } from '../seed';
@@ -27,6 +27,22 @@ describe('example data', () => {
     expect(groceries.carriedCents).toBe(50000 - 18240 - 21500 - 16500); // −S$62.40
     expect(fun.carriedCents).toBe(15000 - 6300); // +S$87.00
     expect(computeBudget(ledger, addMonths('2026-12', -1)).overspentCount).toBeGreaterThan(0);
+  });
+});
+
+describe('example data: the new features', () => {
+  const ledger = exampleLedger(newId, '2026-12-26');
+
+  it('has a split bill: only your half leaves the bucket, and Sam owes the other half', () => {
+    const fun = computeBudget(ledger, '2026-12').buckets.find((r) => r.bucket.name === 'Fun')!;
+    expect(fun.spentCents).toBe(2400);
+    const sam = ledger.accounts.find((a) => a.name === 'Sam')!;
+    expect(sam.kind).toBe('person');
+    expect(accountBalances(ledger).get(sam.id)).toBe(2400);
+  });
+
+  it('has an entry labelled "theirs"', () => {
+    expect(ledger.txns.find((t) => t.payee === 'Pharmacy')?.whose).toBe('theirs');
   });
 });
 

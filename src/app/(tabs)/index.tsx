@@ -8,11 +8,11 @@
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Bar, Button, Card, Divider, EmojiTile, Notice, Page, Scroll } from '@/components/ui';
-import type { BucketMonth, MonthBudget } from '@/engine/budget';
+import { moneySummary, type BucketMonth, type MonthBudget } from '@/engine/budget';
 import { addMonths, monthLabel, monthOf, monthShort } from '@/engine/dates';
 import { formatCents, formatSigned } from '@/engine/money';
 import { useMonthBudget, useStore } from '@/store/store';
@@ -83,6 +83,8 @@ function MonthSwitcher() {
 
 /** The big number: money in your accounts that has no job yet. */
 function LeftToAssign({ plan }: { plan: MonthBudget }) {
+  const { ledger } = useStore();
+  const owedToYou = useMemo(() => moneySummary(ledger).owedToYouCents, [ledger]);
   const left = plan.leftToAssignCents;
   const color = left < 0 ? colors.red : left > 0 ? colors.green : colors.ink;
   const message =
@@ -104,6 +106,11 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
       {plan.heldForLaterCents > 0 ? (
         <Text style={type.small}>
           {formatCents(plan.heldForLaterCents)} more is here this month, but a later month has already set it aside.
+        </Text>
+      ) : null}
+      {owedToYou > 0 ? (
+        <Text style={type.small}>
+          Your plan counts {formatCents(owedToYou)} that others owe you. It is not in your accounts until they pay.
         </Text>
       ) : null}
       <View style={styles.totals}>
