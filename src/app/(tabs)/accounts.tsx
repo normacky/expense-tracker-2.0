@@ -34,6 +34,8 @@ export default function AccountsScreen() {
   const open = ledger.accounts.filter((a) => !a.archived);
   const everyday = open.filter(isInBudget);
   const investments = open.filter((a) => !isInBudget(a));
+  // Closed accounts stay listed, so nothing is ever counted without being shown.
+  const closed = ledger.accounts.filter((a) => a.archived);
 
   return (
     <Page>
@@ -75,6 +77,8 @@ export default function AccountsScreen() {
         ) : null}
 
         <Button kind="quiet" label="Add an account" onPress={() => router.push('/account/new')} />
+
+        <Group title="Closed" accounts={closed} balances={balances} />
       </Scroll>
     </Page>
   );

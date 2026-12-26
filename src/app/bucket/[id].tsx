@@ -9,7 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, ConfirmButton, Field, Label, Notice, Page, Scroll, TopBar } from '@/components/ui';
+import { Button, ConfirmButton, Field, Label, Notice, Page, Scroll, TopBar, useBusy } from '@/components/ui';
 import { bucketHasHistory } from '@/engine/budget';
 import { newId, useStore } from '@/store/store';
 import { EMOJI_CHOICES } from '@/store/seed';
@@ -25,6 +25,7 @@ export default function BucketScreen() {
   const [name, setName] = useState(existing?.name ?? '');
   const [emoji, setEmoji] = useState(existing?.emoji ?? EMOJI_CHOICES[0]);
   const [problem, setProblem] = useState<string | null>(null);
+  const { busy, run } = useBusy();
 
   async function save() {
     const refusal = await saveBucket({
@@ -45,12 +46,14 @@ export default function BucketScreen() {
     router.dismissAll();
   }
 
-  if (id !== 'new' && !existing) {
+  if (id !== 'new' && (!existing || existing.archived)) {
     return (
       <Page bottomInset>
         <TopBar title="Bucket" onClose={() => router.back()} />
         <Scroll>
-          <Notice>This bucket no longer exists.</Notice>
+          <Notice>
+            {existing ? 'This bucket was removed. To use it again, make a new bucket with the same name.' : 'This bucket no longer exists.'}
+          </Notice>
         </Scroll>
       </Page>
     );
@@ -86,7 +89,7 @@ export default function BucketScreen() {
         </View>
 
         {problem ? <Notice tone="bad">{problem}</Notice> : null}
-        <Button label="Save" onPress={save} />
+        <Button label="Save" onPress={() => run(save)} disabled={busy} />
 
         {existing ? (
           <View style={styles.remove}>
@@ -95,7 +98,7 @@ export default function BucketScreen() {
                 ? 'Removing hides the bucket. Money left in it goes back to Left to assign. Its past entries stay in Activity.'
                 : 'This bucket has never been used, so it can be deleted completely.'}
             </Text>
-            <ConfirmButton label="Remove this bucket" confirmLabel="Tap again to remove" onConfirm={remove} />
+            <ConfirmButton label="Remove this bucket" confirmLabel="Tap again to remove" onConfirm={() => run(remove)} />
           </View>
         ) : null}
       </Scroll>

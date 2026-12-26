@@ -1,8 +1,8 @@
 import { activityRows, groupByDay } from '../activity';
 import { account, bucket, expense, income, ledger, transfer } from './helpers';
 
-const bank = account('bank', 0, { name: 'DBS' });
-const broker = account('investment', 0, { name: 'IBKR' });
+const bank = account('bank', 0, { name: 'Main Bank' });
+const broker = account('investment', 0, { name: 'Broker' });
 const food = bucket('Food', { emoji: '🍜' });
 const investing = bucket('Investing', { emoji: '📈' });
 const l = ledger({
@@ -25,23 +25,23 @@ describe('activityRows', () => {
   it('describes each kind of entry', () => {
     const rows = activityRows(l);
     const coffee = rows.find((r) => r.txn.payee === 'Ya Kun')!;
-    expect(coffee).toMatchObject({ title: 'Ya Kun', detail: 'Food · DBS', emoji: '🍜', signedCents: -480 });
+    expect(coffee).toMatchObject({ title: 'Ya Kun', detail: 'Food · Main Bank', emoji: '🍜', signedCents: -480 });
 
     const salary = rows.find((r) => r.txn.type === 'income')!;
-    expect(salary).toMatchObject({ title: 'Salary', detail: 'DBS', signedCents: 500000 });
+    expect(salary).toMatchObject({ title: 'Salary', detail: 'Main Bank', signedCents: 500000 });
 
     const invest = rows.find((r) => r.txn.type === 'transfer')!;
-    expect(invest).toMatchObject({ title: 'Transfer', detail: 'DBS → IBKR · Investing', signedCents: 0 });
+    expect(invest).toMatchObject({ title: 'Transfer', detail: 'Main Bank → Broker · Investing', signedCents: 0 });
 
     const unnamed = rows.find((r) => r.txn.type === 'expense' && r.txn.payee === '')!;
     expect(unnamed.title).toBe('Food'); // falls back to the bucket's name
   });
 
   it('searches every account, investment accounts included', () => {
-    expect(activityRows(l, 'ibkr')).toHaveLength(1);
+    expect(activityRows(l, 'broker')).toHaveLength(1);
     expect(activityRows(l, 'ya kun')).toHaveLength(1);
     expect(activityRows(l, 'food')).toHaveLength(2);
-    expect(activityRows(l, 'dbs food')).toHaveLength(2); // every word must match
+    expect(activityRows(l, 'main food')).toHaveLength(2); // every word must match
     expect(activityRows(l, '12.50')).toHaveLength(1);
     expect(activityRows(l, 'nothing like this')).toHaveLength(0);
   });

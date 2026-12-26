@@ -12,16 +12,15 @@ import { Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react
 
 import { EmojiTile, Page, TabTitle } from '@/components/ui';
 import { activityRows, groupByDay, type ActivityRow } from '@/engine/activity';
-import { dayLabel, todayLocal } from '@/engine/dates';
+import { dayLabel } from '@/engine/dates';
 import { formatCents, formatSigned } from '@/engine/money';
 import { useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
 
 export default function ActivityScreen() {
-  const { ledger } = useStore();
+  const { ledger, today } = useStore();
   const [search, setSearch] = useState('');
-  const today = todayLocal();
 
   const sections = useMemo(
     () => groupByDay(activityRows(ledger, search)).map((group) => ({ title: group.date, data: group.rows })),

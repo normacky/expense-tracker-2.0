@@ -104,7 +104,9 @@ describe('Planning ahead: a dollar cannot be given two jobs', () => {
 
   it('over-planning a later month shows up now, so it can be fixed now', () => {
     const l = ledger({ accounts: [bank], buckets: [food], assignments: [assign(food, '2026-03', 130000)] });
-    expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(-30000);
+    const jan = computeBudget(l, '2026-01');
+    expect(jan.leftToAssignCents).toBe(-30000);
+    expect(jan.heldForLaterCents).toBe(100000); // only the S$1,000 that is really there
   });
 
   it('an account added in a later month counts from that month', () => {
@@ -284,6 +286,37 @@ describe('Removing a bucket', () => {
     expect(row(emptied, '2026-02', gifts.id).availableCents).toBe(0);
     expect(computeBudget(emptied, '2026-02').leftToAssignCents).toBe(100000 - 30000 + 20000);
     expect(booksGapCents(emptied)).toBe(0);
+  });
+
+  it('removing twice changes nothing', () => {
+    const bank = account('bank', 100000);
+    const fun = bucket('Fun', { archived: true });
+    // Removed in December: November left S$87, so December carries −S$87 as its assignment.
+    const l = ledger({
+      accounts: [bank],
+      buckets: [fun],
+      assignments: [assign(fun, '2026-11', 15000), assign(fun, '2026-12', -8700)],
+      txns: [expense(bank, fun, '2026-11-10', 6300)],
+    });
+    expect(computeBudget(l, '2026-12').buckets).toHaveLength(0); // hidden: it holds nothing
+    expect(assignmentThatEmpties(l, fun.id, '2026-12')).toBe(-8700); // the same amount again
+  });
+
+  it('a removed bucket shows again if an old entry gives it a balance', () => {
+    const bank = account('bank', 100000);
+    const fun = bucket('Fun', { archived: true });
+    // The November expense was later corrected from S$63 to S$23, so S$40 sits in the removed bucket.
+    const l = ledger({
+      accounts: [bank],
+      buckets: [fun],
+      assignments: [assign(fun, '2026-11', 15000), assign(fun, '2026-12', -8700)],
+      txns: [expense(bank, fun, '2026-11-10', 2300)],
+    });
+    const december = computeBudget(l, '2026-12');
+    expect(december.buckets).toHaveLength(1);
+    expect(december.buckets[0].availableCents).toBe(4000);
+    expect(assignmentThatEmpties(l, fun.id, '2026-12')).toBe(-12700); // sending it back empties it again
+    expect(booksGapCents(l)).toBe(0);
   });
 
   it('pays off overspending from Left to assign', () => {

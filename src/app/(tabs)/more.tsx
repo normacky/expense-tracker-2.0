@@ -35,7 +35,8 @@ export default function MoreScreen() {
           <Text style={type.heading}>Your data</Text>
           <Text style={type.body}>
             Everything is saved on this phone only. It is not backed up yet. If you delete the app, the data
-            goes with it.
+            goes with it. While you are trying the app inside Expo Go, treat what you enter as a test: that
+            data can be lost when Expo Go is updated or cleared.
           </Text>
         </Card>
 

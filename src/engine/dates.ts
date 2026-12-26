@@ -68,6 +68,12 @@ export function monthShort(month: string): string {
   return MONTH_NAMES[Number(month.slice(5, 7)) - 1].slice(0, 3);
 }
 
+/** "2026-12-26" becomes "26 Dec 2026". */
+export function dateLabel(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${MONTH_NAMES[month - 1].slice(0, 3)} ${year}`;
+}
+
 /** "2026-12-26" becomes "Today", "Yesterday" or "Sat 26 Dec". */
 export function dayLabel(date: string, today: string = todayLocal()): string {
   if (date === today) return 'Today';

@@ -8,7 +8,7 @@ import { migrate, SCHEMA_VERSION } from '../schema';
 import { openTestDb } from './node-db';
 
 const bank: Account = {
-  id: 'acc-bank', name: 'DBS', kind: 'bank', joint: true,
+  id: 'acc-bank', name: 'Main Bank', kind: 'bank', joint: true,
   openingCents: 500000, openingDate: '2026-01-01', sortOrder: 1, archived: false,
 };
 const card: Account = { ...bank, id: 'acc-card', name: 'Visa', kind: 'card', joint: false, openingCents: -12000, sortOrder: 2 };

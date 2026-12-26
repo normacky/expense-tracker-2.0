@@ -41,6 +41,14 @@ is **version 58**, which this app uses. Expo has said the store app moves to
 version 59 in early January 2027. After that, this project needs a small
 update before Expo Go will open it again.
 
+### Treat what you enter in Expo Go as a test
+
+Expo Go is a quick way to try the app. It is not a safe home for real records.
+The data sits inside Expo Go, tied to this copy of the project on your
+computer. It can be lost if Expo Go is cleared or reinstalled, if you run the
+project from another computer, or if you log in to an Expo account later.
+Keep real records for the version you can install by itself (not built yet).
+
 ## What the first version does
 
 | Screen | What it is for |
@@ -48,7 +56,7 @@ update before Expo Go will open it again.
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
 | **+** | Add an expense, income, or a transfer between two of your accounts. |
 | **Activity** | Every entry, newest first. One search box covers every account. Tap an entry to change or delete it. |
-| **Accounts** | Each account with its balance, and your net worth on top. |
+| **Accounts** | Each account with its balance, and your net worth on top. Closed accounts are listed at the bottom and can be reopened. |
 | **More** | Where the data lives, a self-check of the sums, example data, and a way to erase everything. |
 
 ## The money rules, in plain words
@@ -72,6 +80,17 @@ update before Expo Go will open it again.
    Left to assign.
 
 A **joint account** counts in full, so the app matches the real bank balance.
+
+Three smaller rules keep the numbers honest:
+
+- **An account starts on a day you choose.** You give its balance "as of"
+  today or the 1st of this month. Entries before that day are refused, because
+  that balance already includes them.
+- **Removing a bucket sends its money back to Left to assign first.** The
+  bucket then stays in the history as "(removed)". It cannot be brought back.
+  Make a new one instead.
+- **An account must be empty before you close it.** A closed account can be
+  reopened.
 
 ## Where things are
 
@@ -114,7 +133,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 103 automatic checks of the rules and the storage
+npm test            # 107 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -133,3 +152,25 @@ also shows it live under **More**.
 - Changing the order of buckets
 - Dark mode
 - An app you can install without Expo Go
+- A card that starts in credit, or a bank account that starts overdrawn
+
+## Ideas noted for later
+
+These are on the list. None is built.
+
+- **Split bills and paybacks.** Pay for a group, mark each person's share, and
+  see who still owes you. Your own share is the only part that counts as your
+  spending.
+- **Entries from bank alerts.** The app reads a bank's payment alert and
+  prepares the entry for you to confirm.
+  - *Android:* possible. The app can read alerts once you give it permission.
+    It needs the app installed by itself. It cannot work inside Expo Go.
+  - *iPhone:* Apple gives an app no way to read your texts or another app's
+    alerts. The route that exists is Apple's own Shortcuts app. It can start
+    the app's "add entry" step when you tap a card in Apple Wallet. You set
+    that up once yourself. Not tested on a device yet.
+- **Mine, yours, ours labels.** Mark each entry as yours, your partner's, or
+  shared, and see totals for each.
+- **Upload a statement and check it.** Give the app a bank or card statement.
+  It matches each line to your entries and shows what is missing, what is
+  extra, and what differs.

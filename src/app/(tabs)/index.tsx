@@ -13,7 +13,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Bar, Button, Card, Divider, EmojiTile, Notice, Page, Scroll } from '@/components/ui';
 import type { BucketMonth, MonthBudget } from '@/engine/budget';
-import { addMonths, monthLabel, monthOf, monthShort, todayLocal } from '@/engine/dates';
+import { addMonths, monthLabel, monthOf, monthShort } from '@/engine/dates';
 import { formatCents, formatSigned } from '@/engine/money';
 import { useMonthBudget, useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
@@ -62,8 +62,8 @@ export default function PlanScreen() {
 
 /** "‹ December 2026 ›" at the top. */
 function MonthSwitcher() {
-  const { month, setMonth } = useStore();
-  const thisMonth = monthOf(todayLocal());
+  const { month, setMonth, today } = useStore();
+  const thisMonth = monthOf(today);
 
   return (
     <View style={styles.switcher}>
@@ -108,8 +108,9 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
       ) : null}
       <View style={styles.totals}>
         <View style={styles.total}>
-          <Text style={type.label}>Set aside</Text>
-          <Text style={type.amount}>{formatCents(plan.assignedCents)}</Text>
+          {/* Below zero means more came back from removed buckets than was set aside. */}
+          <Text style={type.label}>{plan.assignedCents < 0 ? 'Taken back' : 'Set aside'}</Text>
+          <Text style={type.amount}>{formatCents(Math.abs(plan.assignedCents))}</Text>
         </View>
         <View style={styles.total}>
           <Text style={type.label}>Spent</Text>

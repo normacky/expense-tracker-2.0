@@ -40,6 +40,18 @@ The owner is a **coding beginner** and uses this project to learn.
   Never edit a step that has shipped.
 - **Removing is an operation, not a flag.** A bucket's money goes back to
   Left to assign before it is hidden. An account must be empty before it is closed.
+- **A removed bucket stays removed.** The store refuses to save or assign to
+  one. Removing twice must change nothing (there is a test for it).
+- **No entry before an account's start day.** The opening balance already
+  includes those days. `checkTxn` refuses it and says why.
+
+## Two traps already hit once
+
+- **"Today" comes from the store, never from `todayLocal()` inside a screen.**
+  The store refreshes `today` when the app comes back to the front and once a
+  minute. A screen that works it out itself can show yesterday after midnight.
+- **The React Compiler is off** (`app.json`). It cached "today" inside screens
+  that stayed open. Do not turn it back on without re-testing that.
 
 ## Before saying a change works
 

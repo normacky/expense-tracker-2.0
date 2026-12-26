@@ -7,9 +7,9 @@
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,6 +34,8 @@ export function Scroll({ children, style }: { children: ReactNode; style?: Style
       style={styles.flex}
       contentContainerStyle={[styles.scrollContent, style]}
       keyboardShouldPersistTaps="handled"
+      // iPhone: make room for the keyboard and keep the box being typed in visible.
+      automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}>
       {children}
     </ScrollView>
@@ -125,20 +127,73 @@ export function ConfirmButton({
   label, confirmLabel, onConfirm,
 }: { label: string; confirmLabel: string; onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
+  const armedAt = useRef(0);
+
+  // An armed button calms down again after a few seconds, so that a tap
+  // much later is a fresh first tap.
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 5000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+
   return (
     <Button
       kind="danger"
       label={armed ? confirmLabel : label}
       onPress={() => {
-        if (armed) {
-          setArmed(false);
-          onConfirm();
-        } else {
+        if (!armed) {
+          armedAt.current = Date.now();
           setArmed(true);
+          return;
         }
+        // A fast double tap is one slip of the finger, not two decisions. Ignore the second half.
+        if (Date.now() - armedAt.current < 700) return;
+        setArmed(false);
+        onConfirm();
       }}
     />
   );
+}
+
+/**
+ * Guards a Save or Delete against being run twice at once. `run` ignores a
+ * second call while the first is still going. `busy` is true meanwhile.
+ */
+export function useBusy() {
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+
+  async function run(task: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+  return { busy, run };
+}
+
+/**
+ * True while the phone's own keyboard is on screen. It follows the keyboard
+ * itself, because on Android the keyboard can be closed with the back
+ * gesture while the text box still counts as selected.
+ */
+export function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return open;
 }
 
 /** A rounded option that can be selected, such as a bucket or an account. */

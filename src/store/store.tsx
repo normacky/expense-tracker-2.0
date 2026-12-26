@@ -17,6 +17,7 @@
 
 import * as Crypto from 'expo-crypto';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 
 import type { Db } from '../db/db';
 import { openDatabase } from '../db/open';
@@ -41,12 +42,19 @@ interface Store {
   status: 'loading' | 'ready' | 'error';
   errorMessage: string | null;
   ledger: Ledger;
+  /**
+   * Today's date on this phone, "YYYY-MM-DD". Screens read it from here and
+   * never work it out themselves, so that it moves on at midnight even while
+   * the app stays open.
+   */
+  today: string;
   /** The month the Plan screen is showing, "YYYY-MM". */
   month: string;
   setMonth: (month: string) => void;
 
   saveAccount: (account: Account) => Promise<Outcome>;
   removeAccount: (accountId: string) => Promise<Outcome>;
+  reopenAccount: (accountId: string) => Promise<Outcome>;
   saveBucket: (bucket: Bucket) => Promise<Outcome>;
   removeBucket: (bucketId: string) => Promise<Outcome>;
   assign: (bucketId: string, month: string, cents: number) => Promise<Outcome>;
@@ -70,7 +78,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Store['status']>('loading');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ledger, setLedger] = useState<Ledger>(EMPTY_LEDGER);
+  const [today, setToday] = useState(() => todayLocal());
   const [month, setMonth] = useState(() => monthOf(todayLocal()));
+
+  // Notice when the day changes: each time the app comes back to the front,
+  // and once a minute while it stays open. If the Plan was showing the
+  // current month, it moves on to the new month too.
+  const todayRef = useRef(today);
+  useEffect(() => {
+    const refresh = () => {
+      const before = todayRef.current;
+      const now = todayLocal();
+      if (now === before) return;
+      todayRef.current = now;
+      setToday(now);
+      if (monthOf(now) !== monthOf(before)) {
+        setMonth((shown) => (shown === monthOf(before) ? monthOf(now) : shown));
+      }
+    };
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    const timer = setInterval(refresh, 60_000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, []);
 
   // The open database, and the latest ledger for actions to check against.
   const dbRef = useRef<Db | null>(null);
@@ -134,6 +168,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       status,
       errorMessage,
       ledger,
+      today,
       month,
       setMonth,
 
@@ -155,7 +190,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             // Only a bank or cash account can be joint.
             joint: account.kind === 'bank' || account.kind === 'cash' ? account.joint : false,
             sortOrder: existing ? existing.sortOrder : nextSortOrder(current.accounts),
+            // Saving never closes or reopens an account. Those are their own actions.
+            archived: existing ? existing.archived : false,
           });
+          return null;
+        }),
+
+      reopenAccount: (accountId) =>
+        change(async (db, current) => {
+          const account = current.accounts.find((a) => a.id === accountId);
+          if (!account) return 'That account no longer exists.';
+          const problem = checkAccountName(account.name, current, account.id);
+          if (problem) return `${problem} Rename one of them first.`;
+          await repo.saveAccount(db, { ...account, archived: false });
           return null;
         }),
 
@@ -178,10 +225,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const problem = checkBucketName(bucket.name, current, bucket.id);
           if (problem) return problem;
           const existing = current.buckets.find((b) => b.id === bucket.id);
+          if (existing?.archived) return 'That bucket was removed. Make a new bucket instead.';
           await repo.saveBucket(db, {
             ...bucket,
             name: bucket.name.trim(),
             sortOrder: existing ? existing.sortOrder : nextSortOrder(current.buckets),
+            archived: false,
           });
           return null;
         }),
@@ -196,6 +245,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           // It has history, so it is hidden, not erased. First its money goes
           // back to "Left to assign", so nothing is hidden along with it.
+          // Doing this to a bucket that was already removed is safe: it only
+          // empties whatever an edited old entry has put back into it.
           const thisMonth = monthOf(todayLocal());
           const cents = assignmentThatEmpties(current, bucketId, thisMonth);
           await db.withTransactionAsync(async () => {
@@ -210,7 +261,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       assign: (bucketId, assignMonth, cents) =>
         change(async (db, current) => {
           if (!Number.isInteger(cents) || cents < 0 || cents > MAX_CENTS) return 'That amount is not valid.';
-          if (!current.buckets.some((b) => b.id === bucketId)) return 'That bucket no longer exists.';
+          const bucket = current.buckets.find((b) => b.id === bucketId);
+          if (!bucket) return 'That bucket no longer exists.';
+          if (bucket.archived) return 'That bucket was removed, so nothing can be set aside for it.';
           await repo.setAssignment(db, { bucketId, month: assignMonth, cents });
           return null;
         }),
@@ -263,7 +316,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return null;
         }),
     };
-  }, [status, errorMessage, ledger, month, change]);
+  }, [status, errorMessage, ledger, today, month, change]);
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

@@ -6,7 +6,7 @@
  * is wrong. The screens show that sentence as it is.
  */
 
-import { isValidDate } from './dates';
+import { dateLabel, isValidDate } from './dates';
 import { MAX_CENTS } from './money';
 import { accountBalances, accountHasHistory } from './budget';
 import { isInBudget, type Account, type AccountKind, type Ledger, type Txn } from './types';
@@ -43,6 +43,15 @@ export function checkTxn(txn: Txn, ledger: Ledger): string | null {
 
   const from = ledger.accounts.find((a) => a.id === txn.accountId);
   if (!from) return 'Choose an account.';
+  const to = txn.type === 'transfer' ? ledger.accounts.find((a) => a.id === txn.toAccountId) : undefined;
+
+  // An account's starting balance is what it held on the day it was added.
+  // An entry dated before that day would wrongly change that balance.
+  for (const account of [from, to]) {
+    if (account && txn.date < account.openingDate) {
+      return `${account.name} starts on ${dateLabel(account.openingDate)}. Choose that day or a later one.`;
+    }
+  }
 
   if (txn.type === 'expense') {
     if (!isInBudget(from)) {
@@ -56,7 +65,6 @@ export function checkTxn(txn: Txn, ledger: Ledger): string | null {
   if (txn.type === 'income') return null;
 
   // A transfer.
-  const to = ledger.accounts.find((a) => a.id === txn.toAccountId);
   if (!to) return 'Choose the account the money goes to.';
   if (to.id === from.id) return 'Choose two different accounts.';
   if (transferNeedsBucket(from, to)) {

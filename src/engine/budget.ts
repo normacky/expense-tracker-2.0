@@ -120,8 +120,12 @@ export function budgetEffect(txn: Txn, accounts: Map<string, Account>): BudgetEf
   return NO_EFFECT;
 }
 
-/** Works out the whole plan for one month ("YYYY-MM"). */
-export function computeBudget(ledger: Ledger, month: string): MonthBudget {
+/**
+ * Works out the whole plan for one month ("YYYY-MM").
+ * `showAll` also lists removed buckets that have nothing to show. Screens
+ * leave it off. The rules below use it when they need every bucket.
+ */
+export function computeBudget(ledger: Ledger, month: string, showAll = false): MonthBudget {
   const accounts = indexById(ledger.accounts);
 
   const carried = new Map<string, number>(); // per bucket, from all earlier months
@@ -190,7 +194,7 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
     }
 
     // A removed bucket only shows in months where it still held money or was spent from.
-    if (!bucket.archived || availableCents !== 0 || spentCents !== 0) {
+    if (showAll || !bucket.archived || availableCents !== 0 || spentCents !== 0) {
       rows.push({ bucket, carriedCents, assignedCents, spentCents, availableCents });
     }
   }
@@ -208,7 +212,8 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
   return {
     month,
     leftToAssignCents: lowest,
-    heldForLaterCents: freeThisMonth - lowest,
+    // Only money that is really here can be "held". Below zero there is nothing to hold.
+    heldForLaterCents: Math.max(freeThisMonth, 0) - Math.max(lowest, 0),
     assignedCents: assignedTotal,
     spentCents: spentTotal,
     incomeCents: incomeThisMonth,
@@ -293,9 +298,12 @@ export function lastAssignedCents(ledger: Ledger, bucketId: string, beforeMonth:
  * bucket's assignment for `month` has to become so that the bucket ends the
  * month at exactly zero. Leftover money goes back to "Left to assign".
  * Overspending is paid off from "Left to assign".
+ *
+ * Asking again for a bucket that is already empty gives back the amount it
+ * already has, so removing twice changes nothing.
  */
 export function assignmentThatEmpties(ledger: Ledger, bucketId: string, month: string): number {
-  const row = computeBudget(ledger, month).buckets.find((r) => r.bucket.id === bucketId);
+  const row = computeBudget(ledger, month, true).buckets.find((r) => r.bucket.id === bucketId);
   if (!row) return 0;
   return row.assignedCents - row.availableCents;
 }

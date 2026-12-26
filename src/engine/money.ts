@@ -26,7 +26,14 @@ const MINUS = '\u2212';
  * because that is exactly where the 0.1 problem sneaks in.
  */
 export function parseCents(input: string): number | null {
-  const text = input.trim().replace(/,/g, '');
+  let text = input.trim();
+  if (/^\d{1,3}(,\d{3})+(\.\d{0,2})?$/.test(text)) {
+    // Commas used the usual way, between groups of three digits: "1,234.50".
+    text = text.replace(/,/g, '');
+  } else if (/^\d*,\d{1,2}$/.test(text)) {
+    // Some phones type a comma where others type a dot: "12,50" means 12.50.
+    text = text.replace(',', '.');
+  }
   // Digits, then optionally a dot and up to two more digits. Nothing else.
   const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(text) ?? /^()\.(\d{1,2})$/.exec(text);
   if (!match) return null;

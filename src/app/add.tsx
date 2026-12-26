@@ -17,8 +17,10 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { NumberPad } from '@/components/number-pad';
-import { Button, Chip, ChipRow, ConfirmButton, Label, Notice, Page, Scroll, TopBar } from '@/components/ui';
-import { addDays, dayLabel, todayLocal } from '@/engine/dates';
+import {
+  Button, Chip, ChipRow, ConfirmButton, Label, Notice, Page, Scroll, TopBar, useBusy, useKeyboardOpen,
+} from '@/components/ui';
+import { addDays, dayLabel } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
 import { centsToInput, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { transferNeedsBucket } from '@/engine/rules';
@@ -52,9 +54,8 @@ function firstOf<T extends { id: string }>(items: T[], id: string | null | undef
 
 export default function AddScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { ledger, saveTxn, removeTxn } = useStore();
+  const { ledger, today, saveTxn, removeTxn } = useStore();
   const existing = id ? ledger.txns.find((t) => t.id === id) : undefined;
-  const today = todayLocal();
 
   // A new entry gets its id once, here. If Save is tapped twice, both taps
   // carry the same id, so the second tap updates the row instead of adding one.
@@ -67,9 +68,9 @@ export default function AddScreen() {
   const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? null);
   const [payee, setPayee] = useState(existing?.payee ?? '');
   const [date, setDate] = useState(existing?.date ?? today);
-  const [typing, setTyping] = useState(false); // true while the phone keyboard is up
   const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const keyboardOpen = useKeyboardOpen();
+  const { busy, run } = useBusy();
 
   // An entry being edited keeps showing an account or bucket it already uses, even one closed since.
   const accounts = ledger.accounts.filter(
@@ -114,9 +115,7 @@ export default function AddScreen() {
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
 
-    setSaving(true);
     const refusal = await saveTxn(txn);
-    setSaving(false);
     if (refusal) return setProblem(refusal);
 
     // A small buzz to confirm the save. Phones only.
@@ -232,8 +231,6 @@ export default function AddScreen() {
           <TextInput
             value={payee}
             onChangeText={setPayee}
-            onFocus={() => setTyping(true)}
-            onBlur={() => setTyping(false)}
             placeholder={kind === 'income' ? 'From whom? (optional)' : kind === 'transfer' ? 'Note (optional)' : 'Where? (optional)'}
             placeholderTextColor={colors.muted}
             maxLength={60}
@@ -258,14 +255,14 @@ export default function AddScreen() {
         {problem ? <Notice tone="bad">{problem}</Notice> : null}
 
         {existing ? (
-          <ConfirmButton label="Delete this entry" confirmLabel="Tap again to delete" onConfirm={remove} />
+          <ConfirmButton label="Delete this entry" confirmLabel="Tap again to delete" onConfirm={() => run(remove)} />
         ) : null}
       </Scroll>
 
       {/* The pad steps aside while the phone keyboard is up, so the two never fight for space. */}
       <View style={styles.bottom}>
-        {typing ? null : <NumberPad onKey={(key) => setAmountText((text) => pressKey(text, key))} />}
-        <Button label={existing ? 'Save changes' : 'Save'} onPress={save} disabled={saving} />
+        {keyboardOpen ? null : <NumberPad onKey={(key) => setAmountText((text) => pressKey(text, key))} />}
+        <Button label={existing ? 'Save changes' : 'Save'} onPress={() => run(save)} disabled={busy} />
       </View>
     </Page>
   );

@@ -1,4 +1,4 @@
-import { addDays, addMonths, dayLabel, isValidDate, isValidMonth, monthLabel, monthOf, monthShort, todayLocal } from '../dates';
+import { addDays, addMonths, dateLabel, dayLabel, isValidDate, isValidMonth, monthLabel, monthOf, monthShort, todayLocal } from '../dates';
 
 describe('dates', () => {
   it('todayLocal uses the phone clock, not UTC', () => {
@@ -45,6 +45,7 @@ describe('dates', () => {
   it('labels read naturally', () => {
     expect(monthLabel('2026-12')).toBe('December 2026');
     expect(monthShort('2026-01')).toBe('Jan');
+    expect(dateLabel('2026-12-05')).toBe('5 Dec 2026');
     expect(dayLabel('2026-12-26', '2026-12-26')).toBe('Today');
     expect(dayLabel('2026-12-25', '2026-12-26')).toBe('Yesterday');
     expect(dayLabel('2026-12-19', '2026-12-26')).toBe('Sat 19 Dec');

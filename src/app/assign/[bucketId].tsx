@@ -12,9 +12,9 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { NumberPad } from '@/components/number-pad';
-import { Button, Card, Chip, ChipRow, Notice, Page, Scroll, TopBar } from '@/components/ui';
-import { lastAssignedCents } from '@/engine/budget';
-import { addMonths, monthLabel, monthShort } from '@/engine/dates';
+import { Button, Card, Chip, ChipRow, Notice, Page, Scroll, TopBar, useBusy } from '@/components/ui';
+import { computeBudget, lastAssignedCents } from '@/engine/budget';
+import { addMonths, monthLabel, monthOf, monthShort } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
 import { centsToInput, formatCents, formatSigned, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { useMonthBudget, useStore } from '@/store/store';
@@ -23,9 +23,10 @@ import { font, space, type } from '@/theme/type';
 
 export default function AssignScreen() {
   const { bucketId } = useLocalSearchParams<{ bucketId: string }>();
-  const { ledger, month, assign } = useStore();
+  const { ledger, month, today, assign, removeBucket } = useStore();
   const plan = useMonthBudget();
   const row = plan.buckets.find((r) => r.bucket.id === bucketId);
+  const { busy, run } = useBusy();
 
   const [text, setText] = useState(() => (row && row.assignedCents > 0 ? centsToInput(row.assignedCents) : ''));
   const [problem, setProblem] = useState<string | null>(null);
@@ -37,6 +38,42 @@ export default function AssignScreen() {
         <TopBar title="Bucket" onClose={() => router.back()} />
         <Scroll>
           <Notice>This bucket no longer exists.</Notice>
+        </Scroll>
+      </Page>
+    );
+  }
+
+  if (row.bucket.archived) {
+    // A removed bucket is history. The one thing that can still need doing:
+    // an old entry was changed afterwards and left the bucket holding money.
+    const now = computeBudget(ledger, monthOf(today), true).buckets.find((r) => r.bucket.id === bucketId);
+    const stuck = now?.availableCents ?? 0;
+    return (
+      <Page bottomInset>
+        <TopBar title={`${row.bucket.emoji} ${row.bucket.name}`} onClose={() => router.back()} />
+        <Scroll>
+          <Notice>This bucket was removed. Its past entries stay in Activity.</Notice>
+          {stuck !== 0 ? (
+            <>
+              <Text style={type.body}>
+                {stuck > 0
+                  ? `It holds ${formatCents(stuck)} again, because one of its old entries was changed.`
+                  : `It is ${formatCents(-stuck)} short again, because one of its old entries was changed.`}
+              </Text>
+              {problem ? <Notice tone="bad">{problem}</Notice> : null}
+              <Button
+                label={stuck > 0 ? 'Send it back to Left to assign' : 'Cover it from Left to assign'}
+                disabled={busy}
+                onPress={() =>
+                  run(async () => {
+                    const refusal = await removeBucket(bucketId);
+                    if (refusal) return setProblem(refusal);
+                    router.back();
+                  })
+                }
+              />
+            </>
+          ) : null}
         </Scroll>
       </Page>
     );
@@ -115,7 +152,7 @@ export default function AssignScreen() {
 
       <View style={styles.bottom}>
         <NumberPad onKey={(key) => setText((current) => pressKey(current, key))} />
-        <Button label="Save" onPress={save} />
+        <Button label="Save" onPress={() => run(save)} disabled={busy} />
       </View>
     </Page>
   );

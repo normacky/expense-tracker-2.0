@@ -12,6 +12,17 @@ describe('parseCents: typed text to whole cents', () => {
     expect(parseCents('1,234.56')).toBe(123456);
   });
 
+  it('reads a comma the way it was meant', () => {
+    expect(parseCents('1,234')).toBe(123400); // thousands
+    expect(parseCents('12,345,678.9')).toBe(1234567890);
+    expect(parseCents('12,50')).toBe(1250); // a decimal comma, as some phone keyboards type it
+    expect(parseCents('1250,5')).toBe(125050);
+    expect(parseCents(',5')).toBe(50);
+    for (const unclear of ['1,23,4', '1,2345', '12,34,56', '1,234,5', '1.234,56', ',']) {
+      expect(parseCents(unclear)).toBeNull();
+    }
+  });
+
   it('is exact where decimal maths is not', () => {
     // In decimal maths, 4.35 * 100 is 434.99999999999994 and 0.1 + 0.2 is 0.30000000000000004.
     expect(parseCents('4.35')).toBe(435);

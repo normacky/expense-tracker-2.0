@@ -1,9 +1,9 @@
 import { checkAccountName, checkBucketName, checkCloseAccount, checkTxn, openingQuestion, tidyTxn } from '../rules';
 import { account, bucket, expense, income, ledger, transfer } from './helpers';
 
-const bank = account('bank', 100000, { name: 'DBS' });
+const bank = account('bank', 100000, { name: 'Main Bank' });
 const card = account('card', 0, { name: 'Visa' });
-const broker = account('investment', 0, { name: 'IBKR' });
+const broker = account('investment', 0, { name: 'Broker' });
 const food = bucket('Food');
 const investing = bucket('Investing');
 const l = ledger({ accounts: [bank, card, broker], buckets: [food, investing] });
@@ -25,6 +25,16 @@ describe('checkTxn', () => {
 
   it('refuses a date that does not exist', () => {
     expect(checkTxn(expense(bank, food, '2026-02-30', 100), l)).toMatch(/date/);
+  });
+
+  it('refuses a date before the account was added', () => {
+    // The accounts in these tests start on 1 Jan 2026.
+    expect(checkTxn(expense(bank, food, '2025-12-31', 100), l)).toBe('Main Bank starts on 1 Jan 2026. Choose that day or a later one.');
+    expect(checkTxn(expense(bank, food, '2026-01-01', 100), l)).toBeNull();
+    const newer = { ...card, id: 'acc-newer', name: 'New card', openingDate: '2026-03-10' };
+    const withNewer = ledger({ ...l, accounts: [...l.accounts, newer] });
+    expect(checkTxn(transfer(bank, newer, '2026-03-09', 100), withNewer)).toMatch(/New card starts on 10 Mar 2026/);
+    expect(checkTxn(transfer(bank, newer, '2026-03-10', 100), withNewer)).toBeNull();
   });
 
   it('refuses an expense with no bucket', () => {
@@ -73,9 +83,9 @@ describe('tidyTxn', () => {
 describe('names', () => {
   it('must not be empty or repeated', () => {
     expect(checkAccountName('  ', l)).toMatch(/name/);
-    expect(checkAccountName('dbs', l)).toMatch(/already/);
-    expect(checkAccountName('DBS', l, bank.id)).toBeNull(); // renaming to itself is fine
-    expect(checkAccountName('OCBC', l)).toBeNull();
+    expect(checkAccountName('main bank', l)).toMatch(/already/);
+    expect(checkAccountName('Main Bank', l, bank.id)).toBeNull(); // renaming to itself is fine
+    expect(checkAccountName('Second Bank', l)).toBeNull();
     expect(checkBucketName('food', l)).toMatch(/already/);
     expect(checkBucketName('Transport', l)).toBeNull();
   });
