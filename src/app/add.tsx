@@ -22,7 +22,7 @@ import { addDays, dayLabel, todayLocal } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
 import { centsToInput, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { transferNeedsBucket } from '@/engine/rules';
-import { isInBudget, type Txn, type TxnType } from '@/engine/types';
+import { isInBudget, type Ledger, type Txn, type TxnType } from '@/engine/types';
 import { newId, useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -32,6 +32,23 @@ const TYPES: { value: TxnType; label: string }[] = [
   { value: 'income', label: 'Income' },
   { value: 'transfer', label: 'Transfer' },
 ];
+
+/**
+ * The account a new entry starts on: the everyday account used most recently,
+ * because it is usually the same one again.
+ */
+function usualAccountId(ledger: Ledger): string | null {
+  const open = ledger.accounts.filter((a) => !a.archived);
+  const everyday = open.filter(isInBudget);
+  // ledger.txns is already sorted newest first.
+  const recent = ledger.txns.find((t) => everyday.some((a) => a.id === t.accountId));
+  return recent?.accountId ?? everyday[0]?.id ?? open[0]?.id ?? null;
+}
+
+/** Puts the item with this id at the front, so a pre-selected chip is never hidden off-screen. */
+function firstOf<T extends { id: string }>(items: T[], id: string | null | undefined): T[] {
+  return id ? [...items].sort((a, b) => Number(b.id === id) - Number(a.id === id)) : items;
+}
 
 export default function AddScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -45,10 +62,8 @@ export default function AddScreen() {
   const [kind, setKind] = useState<TxnType>(existing?.type ?? 'expense');
   const [amountText, setAmountText] = useState(existing ? centsToInput(existing.amountCents) : '');
   const [bucketId, setBucketId] = useState<string | null>(existing?.bucketId ?? null);
-  // Start on the account used most recently, because it is usually the same one again.
-  const [accountId, setAccountId] = useState<string | null>(
-    existing?.accountId ?? ledger.txns[0]?.accountId ?? ledger.accounts.find((a) => !a.archived)?.id ?? null
-  );
+  const [pickedAccountId, setAccountId] = useState<string | null>(existing?.accountId ?? usualAccountId(ledger));
+  const [startAccountId] = useState(pickedAccountId);
   const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? null);
   const [payee, setPayee] = useState(existing?.payee ?? '');
   const [date, setDate] = useState(existing?.date ?? today);
@@ -56,16 +71,28 @@ export default function AddScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // An entry keeps showing an account or bucket it already uses, even one that was closed since.
-  const accounts = ledger.accounts.filter((a) => !a.archived || a.id === accountId || a.id === toAccountId);
-  const buckets = ledger.buckets.filter((b) => !b.archived || b.id === bucketId);
+  // An entry being edited keeps showing an account or bucket it already uses, even one closed since.
+  const accounts = ledger.accounts.filter(
+    (a) => !a.archived || a.id === existing?.accountId || a.id === existing?.toAccountId
+  );
+  const buckets = ledger.buckets.filter((b) => !b.archived || b.id === existing?.bucketId);
+
+  // Spending can only come from an everyday account. Whatever was selected
+  // when the screen opened is listed first.
+  const fromChoices = firstOf(kind === 'expense' ? accounts.filter(isInBudget) : accounts, startAccountId);
+  // If the picked account is not on offer for this kind of entry, nothing is selected.
+  // (Example: an investment account was picked, then the entry was switched to Expense.)
+  const accountId = fromChoices.some((a) => a.id === pickedAccountId) ? pickedAccountId : null;
+  const toChoices = firstOf(accounts.filter((a) => a.id !== accountId), existing?.toAccountId);
+
   const from = accounts.find((a) => a.id === accountId);
   const to = accounts.find((a) => a.id === toAccountId);
   const needsBucket = kind === 'expense' || (kind === 'transfer' && transferNeedsBucket(from, to));
-
-  // Spending can only come from an everyday account.
-  const fromChoices = kind === 'expense' ? accounts.filter(isInBudget) : accounts;
-  const toChoices = accounts.filter((a) => a.id !== accountId);
+  // For money going into investments, a bucket named like "Investing" is the likely one, so it leads.
+  const likelyBucketId =
+    existing?.bucketId ??
+    (kind === 'transfer' ? buckets.find((b) => b.name.toLowerCase().includes('invest'))?.id : undefined);
+  const bucketChoices = firstOf(buckets, likelyBucketId);
 
   async function save() {
     const amountCents = parseCents(amountText);
@@ -182,7 +209,7 @@ export default function AddScreen() {
           <View>
             <Label>{kind === 'transfer' ? 'Paid from bucket' : 'Bucket'}</Label>
             <ChipRow>
-              {buckets.map((bucket) => (
+              {bucketChoices.map((bucket) => (
                 <Chip
                   key={bucket.id}
                   emoji={bucket.emoji}

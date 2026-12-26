@@ -189,9 +189,8 @@ export function computeBudget(ledger: Ledger, month: string): MonthBudget {
       overspentCount += 1;
     }
 
-    // A removed bucket only shows in months where it still has a number to show.
-    const hasNumbers = carriedCents !== 0 || assignedCents !== 0 || spentCents !== 0;
-    if (!bucket.archived || hasNumbers) {
+    // A removed bucket only shows in months where it still held money or was spent from.
+    if (!bucket.archived || availableCents !== 0 || spentCents !== 0) {
       rows.push({ bucket, carriedCents, assignedCents, spentCents, availableCents });
     }
   }

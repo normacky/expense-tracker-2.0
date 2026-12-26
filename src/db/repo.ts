@@ -98,6 +98,11 @@ export async function setAssignment(db: Db, a: Assignment): Promise<void> {
   );
 }
 
+/** Sets a bucket's planned amounts to zero in every month after `month`. Used when a bucket is removed. */
+export async function clearLaterAssignments(db: Db, bucketId: string, month: string): Promise<void> {
+  await db.runAsync('UPDATE assignments SET cents = 0 WHERE bucket_id = ? AND month > ?', [bucketId, month]);
+}
+
 export async function saveTxn(db: Db, t: Txn): Promise<void> {
   await db.runAsync(
     `INSERT INTO transactions

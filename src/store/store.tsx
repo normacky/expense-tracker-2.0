@@ -200,6 +200,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const cents = assignmentThatEmpties(current, bucketId, thisMonth);
           await db.withTransactionAsync(async () => {
             await repo.setAssignment(db, { bucketId, month: thisMonth, cents });
+            // Anything planned for it in later months is released too.
+            await repo.clearLaterAssignments(db, bucketId, thisMonth);
             await repo.saveBucket(db, { ...bucket, archived: true });
           });
           return null;

@@ -302,8 +302,9 @@ describe('Removing a bucket', () => {
       assignments: [assign(gifts, '2026-01', 30000), assign(gifts, '2026-02', -30000)],
     });
     expect(computeBudget(l, '2026-01').buckets).toHaveLength(1); // its history still shows
-    expect(computeBudget(l, '2026-02').buckets).toHaveLength(1);
+    expect(computeBudget(l, '2026-02').buckets).toHaveLength(0); // emptied in February, so it is gone
     expect(computeBudget(l, '2026-03').buckets).toHaveLength(0);
+    expect(booksGapCents(l)).toBe(0);
   });
 
   it('knows whether a bucket has history', () => {

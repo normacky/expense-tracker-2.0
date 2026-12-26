@@ -1,7 +1,7 @@
 import { booksGapCents, computeBudget } from '../../engine/budget';
 import type { Account, Bucket, Txn } from '../../engine/types';
 import {
-  deleteAccount, deleteBucket, deleteTxn, eraseEverything, loadLedger,
+  clearLaterAssignments, deleteAccount, deleteBucket, deleteTxn, eraseEverything, loadLedger,
   saveAccount, saveBucket, saveTxn, setAssignment,
 } from '../repo';
 import { migrate, SCHEMA_VERSION } from '../schema';
@@ -177,6 +177,17 @@ describe('deleting', () => {
     const ledger = await loadLedger(db);
     expect(ledger.buckets).toEqual([]);
     expect(ledger.assignments).toEqual([]);
+  });
+
+  it('clearLaterAssignments zeroes only the months after the one given', async () => {
+    const db = await freshDb();
+    await saveBucket(db, food);
+    for (const month of ['2026-01', '2026-02', '2026-03']) {
+      await setAssignment(db, { bucketId: food.id, month, cents: 50000 });
+    }
+    await clearLaterAssignments(db, food.id, '2026-01');
+    const byMonth = Object.fromEntries((await loadLedger(db)).assignments.map((a) => [a.month, a.cents]));
+    expect(byMonth).toEqual({ '2026-01': 50000, '2026-02': 0, '2026-03': 0 });
   });
 
   it('eraseEverything empties every table', async () => {

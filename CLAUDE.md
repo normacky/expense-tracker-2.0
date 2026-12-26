@@ -1,0 +1,61 @@
+# CLAUDE.md — Buckets (expense-tracker-2.0)
+
+Notes for any AI session working in this repo. `README.md` explains the app,
+the money rules and the folders. Read it first. `AGENTS.md` has Expo's own
+notes on tooling.
+
+## Who this is for
+
+The owner is a **coding beginner** and uses this project to learn.
+
+- Use plain words and short sentences, in chat and in code comments.
+- Every file starts with a note saying what it does and why. Keep that up.
+- Prefer boring, readable code. One new idea at a time.
+- After a change, say how to run it and how to check it by hand.
+- This repo may be public. Never commit keys, passwords or personal details.
+
+## What was decided (do not change without asking the owner)
+
+- A real app for **Android and iPhone**. No web version as a product. (The web
+  build is only used as a test harness by AI sessions.)
+- **Built from zero.** The older repo `expense-tracker` is for ideas only.
+- Two-way carry-over, per bucket. Left to assign must not also drop.
+- Joint accounts count in full.
+- Investments: only the money moved in counts in the budget. The value shows
+  under net worth. The app will fetch prices itself (not built yet).
+- Data on the phone for now (SQLite). No server yet.
+
+## Rules that protect the money (non-negotiable)
+
+- **Whole cents everywhere.** Read typed amounts with `parseCents` (it works
+  on the text). Never `parseFloat(x) * 100`.
+- **Dates come from the phone's clock**, as local `YYYY-MM-DD` text. See `dates.ts`.
+- **Derived numbers are never stored.** Balances, carry-over and Left to
+  assign are worked out in `src/engine/budget.ts` from the stored facts.
+- **Every money rule has a test.** Change a rule, change its test in the same
+  commit. `booksGapCents` must stay 0.
+- **All writes go through `src/store/store.tsx`**, which checks them with
+  `src/engine/rules.ts` first. Screens never touch the database.
+- **Changing tables:** add a new step to `MIGRATIONS` in `src/db/schema.ts`.
+  Never edit a step that has shipped.
+- **Removing is an operation, not a flag.** A bucket's money goes back to
+  Left to assign before it is hidden. An account must be empty before it is closed.
+
+## Before saying a change works
+
+```
+npm test
+npm run typecheck
+npx expo export --platform android --output-dir /tmp/export-android
+```
+
+The last line builds the code a phone runs. It catches things the type check
+and a browser both miss, such as a web-only style in a shared component.
+Never quiet a type error with `as any`.
+
+## Expo version
+
+The project is on **Expo SDK 58**, because that is what Expo Go from the app
+stores opens today. Store Expo Go supports one SDK at a time and is due to
+move to SDK 59 in early January 2027. Check before upgrading. In SDK 58,
+`Tabs` comes from `expo-router/js-tabs`.
