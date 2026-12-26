@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Buckets",
+    "slug": "buckets",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "buckets",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.bucketbudgeting.app",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.bucketbudgeting.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#167A52",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAFAF7",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 120
+        }
+      ],
+      "expo-sqlite"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

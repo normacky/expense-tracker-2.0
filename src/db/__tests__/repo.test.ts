@@ -1,0 +1,209 @@
+import { booksGapCents, computeBudget } from '../../engine/budget';
+import type { Account, Bucket, Txn } from '../../engine/types';
+import {
+  deleteAccount, deleteBucket, deleteTxn, eraseEverything, loadLedger,
+  saveAccount, saveBucket, saveTxn, setAssignment,
+} from '../repo';
+import { migrate, SCHEMA_VERSION } from '../schema';
+import { openTestDb } from './node-db';
+
+const bank: Account = {
+  id: 'acc-bank', name: 'DBS', kind: 'bank', joint: true,
+  openingCents: 500000, openingDate: '2026-01-01', sortOrder: 1, archived: false,
+};
+const card: Account = { ...bank, id: 'acc-card', name: 'Visa', kind: 'card', joint: false, openingCents: -12000, sortOrder: 2 };
+const food: Bucket = { id: 'bkt-food', name: 'Food', emoji: '🍜', sortOrder: 1, archived: false };
+const coffee: Txn = {
+  id: 'txn-1', type: 'expense', date: '2026-01-05', amountCents: 480,
+  accountId: bank.id, toAccountId: null, bucketId: food.id,
+  payee: "Ya Kun's \"best\" kopi", note: '', foreignCurrency: null, foreignCents: null,
+  createdAt: '2026-01-05T00:30:00.000Z',
+};
+
+async function freshDb() {
+  const db = openTestDb();
+  await migrate(db);
+  return db;
+}
+
+describe('migrate', () => {
+  it('creates the tables and records the version', async () => {
+    const db = await freshDb();
+    const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
+    expect(row?.user_version).toBe(SCHEMA_VERSION);
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [] });
+  });
+
+  it('is safe to run again and keeps the data', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await migrate(db);
+    await migrate(db);
+    expect((await loadLedger(db)).accounts).toHaveLength(1);
+  });
+
+  it('refuses data from a newer version of the app instead of guessing', async () => {
+    const db = await freshDb();
+    await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    await expect(migrate(db)).rejects.toThrow(/newer version/);
+  });
+});
+
+describe('saving and loading', () => {
+  it('gives back exactly what was saved', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveAccount(db, card);
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 50000 });
+    await saveTxn(db, coffee);
+
+    const ledger = await loadLedger(db);
+    expect(ledger.accounts).toEqual([bank, card]);
+    expect(ledger.buckets).toEqual([food]);
+    expect(ledger.assignments).toEqual([{ bucketId: food.id, month: '2026-01', cents: 50000 }]);
+    expect(ledger.txns).toEqual([coffee]); // quotes and apostrophes in the payee survive
+  });
+
+  it('saving the same expense twice leaves one row (a double tap is harmless)', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await saveTxn(db, coffee);
+    await saveTxn(db, coffee);
+    expect((await loadLedger(db)).txns).toHaveLength(1);
+  });
+
+  it('saving again with changes updates the row', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await saveTxn(db, coffee);
+    await saveTxn(db, { ...coffee, amountCents: 520, payee: 'Toast Box' });
+    const [saved] = (await loadLedger(db)).txns;
+    expect(saved).toMatchObject({ amountCents: 520, payee: 'Toast Box', createdAt: coffee.createdAt });
+  });
+
+  it('setting an assignment replaces the amount; it does not add to it', async () => {
+    const db = await freshDb();
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 50000 });
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 45000 });
+    expect((await loadLedger(db)).assignments).toEqual([{ bucketId: food.id, month: '2026-01', cents: 45000 }]);
+  });
+
+  it('lists transactions newest first', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await saveTxn(db, coffee);
+    await saveTxn(db, { ...coffee, id: 'txn-2', date: '2026-01-09' });
+    await saveTxn(db, { ...coffee, id: 'txn-3', date: '2026-01-05', createdAt: '2026-01-05T09:00:00.000Z' });
+    expect((await loadLedger(db)).txns.map((t) => t.id)).toEqual(['txn-2', 'txn-3', 'txn-1']);
+  });
+});
+
+describe('the database refuses bad data by itself', () => {
+  it('refuses an amount of zero, a negative amount and a half cent', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await expect(saveTxn(db, { ...coffee, amountCents: 0 })).rejects.toThrow();
+    await expect(saveTxn(db, { ...coffee, amountCents: -480 })).rejects.toThrow();
+    await expect(saveTxn(db, { ...coffee, amountCents: 4.8 })).rejects.toThrow();
+  });
+
+  it('refuses an expense with no bucket', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await expect(saveTxn(db, { ...coffee, bucketId: null })).rejects.toThrow();
+  });
+
+  it('refuses an expense on an account or bucket that does not exist', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await expect(saveTxn(db, { ...coffee, accountId: 'nope' })).rejects.toThrow();
+    await expect(saveTxn(db, { ...coffee, bucketId: 'nope' })).rejects.toThrow();
+  });
+
+  it('refuses a transfer to nowhere or to the same account', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveAccount(db, card);
+    const move: Txn = { ...coffee, type: 'transfer', bucketId: null, toAccountId: card.id };
+    await expect(saveTxn(db, move)).resolves.toBeUndefined();
+    await expect(saveTxn(db, { ...move, id: 'x1', toAccountId: null })).rejects.toThrow();
+    await expect(saveTxn(db, { ...move, id: 'x2', toAccountId: bank.id })).rejects.toThrow();
+  });
+
+  it('refuses a date or month in the wrong shape', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await expect(saveTxn(db, { ...coffee, date: '5 Jan 2026' })).rejects.toThrow();
+    await expect(setAssignment(db, { bucketId: food.id, month: 'Jan', cents: 100 })).rejects.toThrow();
+  });
+
+  it('refuses to delete an account or bucket that transactions still point at', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await saveTxn(db, coffee);
+    await expect(deleteAccount(db, bank.id)).rejects.toThrow();
+    await expect(deleteBucket(db, food.id)).rejects.toThrow();
+    // And the failed bucket delete must not have removed anything on the way.
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 100 });
+    await expect(deleteBucket(db, food.id)).rejects.toThrow();
+    expect((await loadLedger(db)).assignments).toHaveLength(1);
+  });
+});
+
+describe('deleting', () => {
+  it('removes one transaction', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await saveTxn(db, coffee);
+    await deleteTxn(db, coffee.id);
+    expect((await loadLedger(db)).txns).toEqual([]);
+  });
+
+  it('removes an unused bucket together with its assignments', async () => {
+    const db = await freshDb();
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 0 });
+    await deleteBucket(db, food.id);
+    const ledger = await loadLedger(db);
+    expect(ledger.buckets).toEqual([]);
+    expect(ledger.assignments).toEqual([]);
+  });
+
+  it('eraseEverything empties every table', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 50000 });
+    await saveTxn(db, coffee);
+    await eraseEverything(db);
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [] });
+  });
+});
+
+describe('database and budget rules together', () => {
+  it('what comes back from the database still balances', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveAccount(db, card);
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 50000 });
+    await saveTxn(db, coffee);
+    await saveTxn(db, { ...coffee, id: 'txn-2', accountId: card.id, amountCents: 61000, date: '2026-01-20' });
+
+    const ledger = await loadLedger(db);
+    expect(booksGapCents(ledger)).toBe(0);
+    const feb = computeBudget(ledger, '2026-02');
+    expect(feb.buckets[0].carriedCents).toBe(50000 - 480 - 61000);
+    expect(feb.leftToAssignCents).toBe(500000 - 12000 - 50000);
+  });
+});
