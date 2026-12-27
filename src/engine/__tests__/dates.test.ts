@@ -1,4 +1,4 @@
-import { addDays, addMonths, dateLabel, dayLabel, isValidDate, isValidMonth, monthLabel, monthOf, monthShort, todayLocal } from '../dates';
+import { addDays, addMonths, dateLabel, daysBetween, dayLabel, isValidDate, isValidMonth, monthLabel, monthOf, monthShort, todayLocal } from '../dates';
 
 describe('dates', () => {
   it('todayLocal uses the phone clock, not UTC', () => {
@@ -17,6 +17,15 @@ describe('dates', () => {
     expect(addMonths('2026-05', 0)).toBe('2026-05');
     expect(addMonths('2026-01', -13)).toBe('2024-12');
     expect(addMonths('2026-11', 14)).toBe('2028-01');
+  });
+
+  it('daysBetween counts whole days, across months, years and leap days', () => {
+    expect(daysBetween('2026-12-24', '2026-12-27')).toBe(3);
+    expect(daysBetween('2026-12-27', '2026-12-27')).toBe(0);
+    expect(daysBetween('2026-12-27', '2026-12-24')).toBe(-3);
+    expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
+    expect(daysBetween('2028-02-28', '2028-03-01')).toBe(2); // leap year
+    expect(daysBetween('2026-01-01', '2027-01-01')).toBe(365);
   });
 
   it('addDays crosses month and year ends', () => {

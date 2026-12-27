@@ -58,6 +58,19 @@ export function addDays(date: string, count: number): string {
   return todayLocal(new Date(year, month - 1, day + count, 12));
 }
 
+/**
+ * How many days from one day to a later one: daysBetween("2026-12-24", "2026-12-27") is 3.
+ * Negative when the second day is the earlier one.
+ */
+export function daysBetween(from: string, to: string): number {
+  const days = (date: string) => {
+    const [year, month, day] = date.split('-').map(Number);
+    // Counted on a clock with no daylight saving, so every day is exactly 24 hours.
+    return Date.UTC(year, month - 1, day) / 86_400_000;
+  };
+  return Math.round(days(to) - days(from));
+}
+
 /** "2026-12" becomes "December 2026". */
 export function monthLabel(month: string): string {
   return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;

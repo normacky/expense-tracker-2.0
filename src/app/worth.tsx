@@ -4,10 +4,10 @@
  * Net worth today, and how it changed day by day and month by month.
  *
  * Nothing on this screen is stored. Each row is worked out from your entries
- * and from the values you typed for your investments (see engine/worth.ts).
+ * and from the values you saved for your investments (see engine/worth.ts).
  * So if you fix an old entry, every day after it is right again by itself.
  *
- * The app does not fetch share prices yet. An investment changes on the days
+ * The app does not fetch share prices by itself. An investment changes on the days
  * you update its value, and stays level in between.
  */
 
@@ -113,7 +113,7 @@ export default function WorthScreen() {
             ) : null}
             {now.youOweCents > 0 ? <Part label="You owe people" cents={-now.youOweCents} divider /> : null}
             {hasInvestments || now.investedCents !== 0 ? (
-              <Part label="Investments" hint="What you last typed for each one" cents={now.investedCents} divider />
+              <Part label="Investments" hint="What you last saved for each one" cents={now.investedCents} divider />
             ) : null}
           </Card>
         </View>
@@ -186,7 +186,7 @@ export default function WorthScreen() {
                           {account.name}
                         </Text>
                         <Text style={type.small}>
-                          {typed ? `Value typed for ${dateLabel(typed.date)}` : 'No value typed yet. Showing what you put in.'}
+                          {typed ? `Value saved for ${dateLabel(typed.date)}` : 'No value saved yet. Showing what you put in.'}
                         </Text>
                       </View>
                       <Text style={type.amount}>{formatCents(accountWorthOn(ledger, account))}</Text>
@@ -197,8 +197,8 @@ export default function WorthScreen() {
               })}
             </Card>
             <Text style={[type.small, styles.note]}>
-              Tap one to type what it is worth now. An investment changes on the days you update it, and stays
-              level in between. The app does not fetch prices yet.
+              Tap one to update what it is worth. An investment changes on the days you update it, and stays level
+              in between. The app does not fetch prices by itself.
             </Text>
           </View>
         ) : null}

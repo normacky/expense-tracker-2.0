@@ -261,14 +261,15 @@ Net worth is everything you own minus everything you owe.
    big that change is.
 3. For an investment account, tap it and then **Update what it is worth**.
    Look up the total in your broker's or fund's app, type it in S$, and
-   save. To fill in the past, pick an earlier day first.
+   save. To fill in the past, pick an earlier day first. Or open a report
+   from your broker, and the app reads the total for you (see below).
 
 What to know:
 
-- **The app does not fetch prices yet.** You type what each investment
-  account is worth, as often as you like. Its value changes on the days you
-  update it and stays level in between. Nothing about your holdings leaves
-  the phone.
+- **The app does not fetch prices by itself.** You give it what each
+  investment account is worth, as often as you like: type it, or open a
+  report. Its value changes on the days you update it and stays level in
+  between.
 - **One value per account per day.** A second value for the same day
   replaces the first. A value is the worth at the end of that day.
 - **Money you move in after a value is added on top**, until you type the
@@ -277,12 +278,55 @@ What to know:
   account counts there. The value screen shows both: what you put in, and
   how far up or down it is.
 - **The history is never stored.** Each day's number is worked out from
-  your entries and the values you typed. Fix an old entry, and every day
+  your entries and the values you saved. Fix an old entry, and every day
   after it is right again by itself.
 - **Today counts everything you have entered**, even an entry dated
   tomorrow. That keeps it equal to the number on Accounts.
 - **To close an investment account**, move the money out, then update its
   value to 0.
+
+#### Open a report from IBKR
+
+Instead of typing the value, you can open a report from Interactive Brokers
+(IBKR) whenever you have one. The app reads the account's total out of it.
+
+Getting the file, on IBKR's website (Client Portal):
+
+1. Sign in, then open **Performance & Reports**, then **Statements**.
+2. Next to **Activity**, tap the **Run** arrow.
+3. Choose a period. **Daily** with a date gives the value at the end of
+   that day. A month or a year gives the value at the end of its last day.
+4. Choose **CSV** as the format and save the file.
+
+Then in the app:
+
+1. Open the investment account, tap **Update what it is worth**, then
+   **Open a report from IBKR**, and choose the file.
+2. The app shows the report's day, its total, and what backs the total up.
+3. Check it and tap **Save this value**. Nothing is saved before that.
+
+What to know:
+
+- **The value is saved for the report's own day, never for today.** The
+  screen says how old the report is, and the day cannot be changed while
+  the report is in use. An old report cannot pass as today's value.
+- **The app checks the report against itself.** IBKR states the total
+  twice. If the two differ, the app takes no value from the file.
+- **A total in another currency** (say US dollars) is turned into S$ with
+  that day's exchange rate, looked up the same way as for an expense. Only
+  the currency code and the date are sent. You see the rate and where it
+  came from, and you can type over the S$ value. What you type wins. Your
+  broker's own rate will differ a little.
+- **The report stays on the phone.** The app takes the day, the currency
+  and the total from it. Your name, account number and holdings in the file
+  are not used or kept. No IBKR password or code is stored anywhere.
+- **One account per file.** A file with several accounts is turned down.
+- **It reads the English CSV file only.** Not the PDF, and not a statement
+  in another language.
+- **It has not been tried on a real IBKR file yet.** IBKR does not publish
+  the layout of this file, so the reader follows the layout as it is
+  commonly seen, and the tests use made-up files. If the app says it cannot
+  find the total in a real report, the reader needs a small fix.
 
 ### Read a receipt photo
 
@@ -384,7 +428,7 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `receipt.ts` picks the shop, the date and the total out of a receipt's text. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. `worth.ts` works out net worth for today and for any past day. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `receipt.ts` picks the shop, the date and the total out of a receipt's text. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. `worth.ts` works out net worth for today and for any past day. `broker-report.ts` reads an account's total out of an IBKR report. |
 | `src/online` | **The only code that goes online.** `rates.ts` looks up a day's exchange rate. It sends a currency code and a date, and nothing else. |
 | `src/pdf` | The small pieces around the PDF reader: `extract-text.ts` asks it for a PDF's text, `from-web-view.ts` checks what comes back, and the made-up sample PDFs for the tests. |
 | `src/ocr` | The small pieces around the photo reader: `read-photo.ts` asks it for a photo's text and keeps it offline, `from-web-view.ts` checks what comes back. |
@@ -450,8 +494,11 @@ Every file starts with a short note saying what it does and why.
   (`worth.ts`). There is no nightly snapshot that could be missed on a day
   the app stayed closed.
 - **Reading never saves.** An alert, a statement line or a receipt photo
-  only fills in the Add screen. A guess about money becomes a fact only when
-  you tap Save.
+  only fills in the Add screen. A broker's report only fills in the value
+  screen. A guess about money becomes a fact only when you tap Save.
+- **A broker's report is opened by hand, not fetched.** Fetching would mean
+  keeping a code from the broker inside the app. Opening a file needs no
+  code, no account link and no extra service.
 - **Receipts are read on the phone, for free, rather than by a paid
   service.** A paid service reads better. But it needs an account, a secret
   key, a small server to keep that key off the phone, and it means sending
@@ -465,7 +512,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 467 automatic checks of the rules and the storage
+npm test            # 495 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -476,16 +523,16 @@ neither side. It runs in the tests on 200 random sets of data, split bills
 and paybacks included, at the end of several months each. The app also shows
 it live under **More**.
 
-The sample bank alerts, statements and receipts in the tests are made up,
-the sample PDFs too. No real statement, account number or bank message is in this repo.
+The sample bank alerts, statements, receipts and broker reports in the
+tests are made up, the sample PDFs too. No real statement, account number or bank message is in this repo.
 
 ## Not built yet
 
 - Accounts held in another currency, and transfers in one
 - Currencies with three digits after the dot, such as the Kuwaiti dinar
-- Investment prices the app fetches by itself. Today you type what each
-  investment account is worth. Which price service to use is the owner's
-  choice, because the free ones do not cover everything
+- Investment prices the app fetches by itself. The owner chose to open a
+  report whenever he has one instead (27 Dec 2026)
+- Reports from brokers other than IBKR, and IBKR reports as PDF
 - A list of holdings: how many shares or coins of what
 - Reading receipts with the phone's own text reader (better, and free, but
   it needs the installed app)

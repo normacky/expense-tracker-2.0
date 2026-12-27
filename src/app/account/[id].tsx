@@ -219,8 +219,8 @@ export default function AccountScreen() {
             <Text style={type.heading}>{formatCents(worth)}</Text>
             <Text style={type.small}>
               {typedValue
-                ? `From the value you typed for ${dateLabel(typedValue.date)}.`
-                : 'No value typed yet, so this is what you have put in.'}
+                ? `From the value saved for ${dateLabel(typedValue.date)}.`
+                : 'No value saved yet, so this is what you have put in.'}
             </Text>
             <Button
               label="Update what it is worth"

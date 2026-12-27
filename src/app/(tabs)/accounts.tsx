@@ -4,7 +4,7 @@
  * Every account with its balance, and net worth on top. Everyday accounts
  * are part of the budget. Investment accounts are listed apart, because
  * their value is not money to spend. An investment shows what it is WORTH:
- * the value you last typed for it (see engine/worth.ts).
+ * the value you last saved for it (see engine/worth.ts).
  *
  * People you split bills with are listed here too. Each has a tab: what
  * they owe you, or what you owe them.
@@ -57,7 +57,7 @@ export default function AccountsScreen() {
       if (isPerson(account) || isInBudget(account)) continue;
       amounts.set(account.id, accountWorthOn(ledger, account));
       const typed = valuationOn(ledger, account.id);
-      words.set(account.id, typed ? `Value typed for ${dateLabel(typed.date)}` : 'What you put in');
+      words.set(account.id, typed ? `Value saved for ${dateLabel(typed.date)}` : 'What you put in');
     }
     return { balances: amounts, notes: words };
   }, [ledger]);
@@ -140,8 +140,8 @@ export default function AccountsScreen() {
         <Group title="Investments · not in your budget" accounts={investments} balances={balances} notes={notes} />
         {investments.length > 0 ? (
           <Text style={type.small}>
-            An investment shows the value you last typed for it. Open one to update it. The app does not fetch
-            prices yet.
+            An investment shows the value you last saved for it. Open one to update it: type the value, or open a
+            report from IBKR. The app does not fetch prices by itself.
           </Text>
         ) : null}
 

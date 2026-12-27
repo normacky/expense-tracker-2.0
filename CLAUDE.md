@@ -22,8 +22,9 @@ The owner is a **coding beginner** and uses this project to learn.
 - Two-way carry-over, per bucket. Left to assign must not also drop.
 - Joint accounts count in full.
 - Investments: only the money moved in counts in the budget. The value shows
-  under net worth. The owner wants the app to fetch prices itself. That part
-  is NOT built: see "Net worth over time" below for why and what is.
+  under net worth. The app does NOT fetch prices. On 27 Dec 2026 the owner
+  chose to open a broker's report himself whenever he has one: see "Broker
+  reports" below.
 - Data on the phone for now (SQLite). No server yet.
 - The owner said "not yet" to a build that installs without Expo Go
   (26 Dec 2026). Do not add one unless he asks.
@@ -99,15 +100,57 @@ crypto.
 - **An investment account closes when it is WORTH nothing**, not when its
   balance is zero (`checkCloseAccount`). A value cannot be removed from a
   closed account (`checkRemoveValuation`).
-- **Prices are typed, not fetched. No price service has the owner's yes.**
-  He has to choose one first. What was found on 27 Dec 2026: US shares and
-  crypto have free sources, most needing a free account and a key. Singapore
-  shares have no free source that is clearly allowed. Singapore funds have
-  none with a public door at all. Do not add a price service, a key, or a
-  broker link without asking him. When one is added, it should WRITE
-  valuations (or prices) as facts. `worth.ts` should not need to change.
+- **Prices are not fetched. No price service has the owner's yes.** A value
+  is typed, or read from a report he opens (next section). What was found on
+  27 Dec 2026: US shares and crypto have free sources, most needing a free
+  account and a key. Singapore shares have no free source that is clearly
+  allowed. Singapore funds have none with a public door at all. Do not add a
+  price service, a key, or a broker link without asking him. Anything added
+  should WRITE valuations as facts. `worth.ts` should not need to change.
 - Not built: a list of holdings (how many shares of what), and values in
   another currency. A value is typed in S$.
+
+## Broker reports (added 27 Dec 2026)
+
+The owner was offered a daily report fetched from IBKR. His words: "instead
+of daily report, how about just a report whenever the user can provide".
+
+- **A file he opens, nothing fetched.** No IBKR code, token or sign-in is
+  stored or asked for. Do not add one without asking him.
+- **`src/engine/broker-report.ts` reads an IBKR Activity statement in CSV
+  form.** It takes three things: the last day of `Statement / Period`, the
+  `Account Information / Base Currency`, and the `Total` line of `Net Asset
+  Value` under the column named `Current Total`. Columns are found by the
+  names in the section's own Header line, never by position.
+- **It only reads.** The value screen (`app/value/[accountId].tsx`) shows
+  what was found and fills in the amount box. `saveValuation` does the
+  writing after he taps Save. No table changed.
+- **The value is for the report's own day.** While a report is in use the
+  day arrows are off. The card says how old the report is, and warns past 7
+  days. A report dated after today, or before the account's start day, is
+  turned down. An old report must never pass as today's value.
+- **The report must agree with itself.** `Change in NAV / Ending Value`
+  must equal the total, to the cent. If the lines above the total do not add
+  up to it (one cent a line allowed, as IBKR rounds each), the screen does
+  not claim they do. With no ending value either, the file is turned down.
+- **Numbers are kept exact** (`exactNumber`, BigInt), then rounded once to
+  the cent. Never `parseFloat`.
+- **Another currency:** the S$ value comes from that day's rate
+  (`useDayRate`, the Frankfurter lookup he already agreed to, same two
+  codes and a date) through `convertToHome`. It is shown with its source.
+  What he types wins, and the lookup stops once he types. No rate means he
+  types the S$ value. The hint line has a fixed height so Save never moves.
+- **A new file clears the last report**, even when the new one fails.
+- **The copy of the file the phone makes for the app is deleted after
+  reading.** A statement holds his name, account number and holdings. None
+  of that is used by the app or kept. (The delete was not run on a phone.)
+- **IBKR does not publish this file's layout.** The reader follows the
+  layout as commonly seen. **It was never run on a real IBKR file.** If a
+  real one fails, ask him for the section names and header lines only,
+  never the file, and add a made-up sample with that shape to the tests.
+- Tests use made-up reports only ("Sample Person", account "U0000000").
+- Not built: other brokers, the PDF form, statements not in English, a file
+  holding several accounts, a list of holdings.
 
 ## PDF statements (added 27 Dec 2026)
 
