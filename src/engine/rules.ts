@@ -10,7 +10,10 @@ import { currencyOf } from './currency';
 import { dateLabel, isValidDate } from './dates';
 import { MAX_CENTS } from './money';
 import { accountBalances, accountHasHistory } from './budget';
-import { isInBudget, isPerson, sharesTotal, type Account, type AccountKind, type Ledger, type Txn } from './types';
+import {
+  isInBudget, isPerson, sharesTotal, type Account, type AccountKind, type Ledger, type Txn, type Valuation,
+} from './types';
+import { accountWorthOn } from './worth';
 
 /** True when a transfer between these two accounts takes money out of the budget. */
 export function transferNeedsBucket(from: Account | undefined, to: Account | undefined): boolean {
@@ -154,12 +157,53 @@ export function checkBucketName(name: string, ledger: Ledger, ownId?: string): s
  */
 export function checkCloseAccount(ledger: Ledger, accountId: string): string | null {
   if (!accountHasHistory(ledger, accountId)) return null; // it can simply be deleted
+  const account = ledger.accounts.find((a) => a.id === accountId);
+  // An investment account is empty when it is WORTH nothing. What you put in
+  // and what you took out rarely match to the cent, because prices moved.
+  if (account && !isPerson(account) && !isInBudget(account)) {
+    return accountWorthOn(ledger, account) === 0
+      ? null
+      : 'This account is still worth something. Move the money out, then update what it is worth to 0, before closing it.';
+  }
   const balance = accountBalances(ledger).get(accountId) ?? 0;
   if (balance === 0) return null;
-  const account = ledger.accounts.find((a) => a.id === accountId);
   return isPerson(account)
     ? 'This tab is not settled yet. It must be at zero before the person can be removed.'
     : 'This account still has a balance. Move the money out, or pay it off, before closing it.';
+}
+
+/**
+ * A value typed for an investment account: "on this day it was worth this much".
+ * `today` comes from the store, like every "today" in the app.
+ */
+export function checkValuation(valuation: Valuation, ledger: Ledger, today: string): string | null {
+  const account = ledger.accounts.find((a) => a.id === valuation.accountId);
+  if (!account || account.archived) return 'That account is closed or no longer exists.';
+  if (isPerson(account) || isInBudget(account)) {
+    return 'Only an investment account has a value to update. An everyday account’s balance comes from its entries.';
+  }
+  if (!isValidDate(valuation.date)) return 'Choose the day this value is for.';
+  if (valuation.date > today) return 'A value can’t be dated in the future.';
+  if (valuation.date < account.openingDate) {
+    return `This account starts on ${dateLabel(account.openingDate)} in the app. Choose that day or a later one.`;
+  }
+  if (!Number.isSafeInteger(valuation.valueCents) || valuation.valueCents < 0) {
+    return 'Enter what it is worth as a number, such as 15400 or 15400.50.';
+  }
+  if (valuation.valueCents > MAX_CENTS) return 'That amount is too large.';
+  return null;
+}
+
+/**
+ * Removing a typed value. A closed account must stay worth nothing, and
+ * taking a value away could bring an older, bigger one back.
+ */
+export function checkRemoveValuation(ledger: Ledger, valuationId: string): string | null {
+  const valuation = ledger.valuations.find((v) => v.id === valuationId);
+  if (!valuation) return null; // already gone, so there is nothing to refuse
+  const account = ledger.accounts.find((a) => a.id === valuation.accountId);
+  if (account?.archived) return 'This account is closed. Reopen it before changing its values.';
+  return null;
 }
 
 /** The words each account type uses for its starting balance. */

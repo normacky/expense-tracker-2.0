@@ -111,6 +111,26 @@ const MIGRATIONS: string[] = [
   `
   UPDATE transactions SET whose = 'mine' WHERE whose = 'theirs';
   `,
+
+  // Step 4: what an investment account was worth on a day (27 Dec 2026).
+  //
+  // "On 20 Dec my brokerage account was worth S$15,400." You type it in.
+  // It is a fact about one day, so it is stored, like an entry. Net worth on
+  // any day is worked out from these and from the entries. One value per
+  // account per day: typing a second one for the same day replaces the first.
+  //
+  // This step only ADDS a table. Nothing that was saved before is touched.
+  `
+  CREATE TABLE valuations (
+    id          TEXT PRIMARY KEY NOT NULL,
+    account_id  TEXT NOT NULL REFERENCES accounts (id),
+    date        TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    value_cents INTEGER NOT NULL
+                CHECK (typeof(value_cents) = 'integer' AND value_cents BETWEEN 0 AND 99999999999),
+    created_at  TEXT NOT NULL,
+    UNIQUE (account_id, date)
+  );
+  `,
 ];
 
 /** How many steps this version of the app knows. */

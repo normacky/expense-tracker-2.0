@@ -1,6 +1,7 @@
 import { accountBalances, booksGapCents, computeBudget } from '../../engine/budget';
 import { addMonths } from '../../engine/dates';
-import { checkTxn, tidyTxn } from '../../engine/rules';
+import { checkTxn, checkValuation, tidyTxn } from '../../engine/rules';
+import { accountWorthOn, putInOn, worthByDay } from '../../engine/worth';
 import { exampleLedger, starterBuckets } from '../seed';
 
 let counter = 0;
@@ -17,6 +18,20 @@ describe('example data', () => {
       expect(txn.date <= today).toBe(true); // nothing dated in the future
     }
     expect(booksGapCents(ledger)).toBe(0);
+  });
+
+  it.each(days)('has three values for the investment account that the app itself would accept, when today is %s', (today) => {
+    const ledger = exampleLedger(newId, today);
+    const broker = ledger.accounts.find((a) => a.kind === 'investment')!;
+    expect(ledger.valuations).toHaveLength(3);
+    expect(new Set(ledger.valuations.map((v) => v.date)).size).toBe(3);
+    for (const valuation of ledger.valuations) {
+      expect(valuation.accountId).toBe(broker.id);
+      expect(checkValuation(valuation, ledger, today)).toBeNull();
+    }
+    // It ends S$340 above what was put in, and net worth moved on the day of the last value.
+    expect(accountWorthOn(ledger, broker) - putInOn(ledger, broker)).toBe(34000);
+    expect(worthByDay(ledger, today, 30).length).toBeGreaterThan(9);
   });
 
   it('shows carry-over both ways: Groceries starts the month over, Fun starts it under', () => {

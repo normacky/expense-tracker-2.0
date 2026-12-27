@@ -16,12 +16,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Button, Chip, ConfirmButton, Field, Label, Notice, Page, Scroll, TopBar, useBusy } from '@/components/ui';
+import { Button, Card, Chip, ConfirmButton, Field, Label, Notice, Page, Scroll, TopBar, useBusy } from '@/components/ui';
 import { accountBalances, accountHasHistory } from '@/engine/budget';
 import { dateLabel, monthOf } from '@/engine/dates';
 import { centsToInput, formatCents, parseCents } from '@/engine/money';
 import { openingQuestion } from '@/engine/rules';
 import { PERSON_START, type AccountKind } from '@/engine/types';
+import { accountWorthOn, valuationOn } from '@/engine/worth';
 import { newId, useStore } from '@/store/store';
 import { space, type } from '@/theme/type';
 
@@ -61,6 +62,11 @@ export default function AccountScreen() {
   const hasHistory = existing ? accountHasHistory(ledger, existing.id) : false;
   const balance = existing ? (accountBalances(ledger).get(existing.id) ?? 0) : 0;
   const canBeJoint = kind === 'bank' || kind === 'cash';
+  // An investment account that is already saved has a value as well as a balance.
+  // The balance is what you put in. The value is what you last typed for it.
+  const investment = existing && existing.kind === 'investment' ? existing : null;
+  const worth = investment ? accountWorthOn(ledger, investment) : 0;
+  const typedValue = investment ? valuationOn(ledger, investment.id) : null;
 
   async function save() {
     const typed = parseCents(openingText === '' ? '0' : openingText);
@@ -206,6 +212,24 @@ export default function AccountScreen() {
     <Page bottomInset>
       <TopBar title={existing ? 'Edit account' : 'New account'} onClose={() => router.back()} />
       <Scroll>
+        {/* Updating the value is what you come here for most often, so it sits on top. */}
+        {investment && !investment.archived ? (
+          <Card>
+            <Text style={type.label}>Worth now</Text>
+            <Text style={type.heading}>{formatCents(worth)}</Text>
+            <Text style={type.small}>
+              {typedValue
+                ? `From the value you typed for ${dateLabel(typedValue.date)}.`
+                : 'No value typed yet, so this is what you have put in.'}
+            </Text>
+            <Button
+              label="Update what it is worth"
+              onPress={() => router.push({ pathname: '/value/[accountId]', params: { accountId: investment.id } })}
+              style={styles.update}
+            />
+          </Card>
+        ) : null}
+
         <Field
           label="Name"
           value={name}
@@ -263,7 +287,11 @@ export default function AccountScreen() {
         )}
 
         <Field
-          label={openingQuestion(kind).replace('today', `on ${dateLabel(openingDate)}`)}
+          label={
+            investment
+              ? `Starting amount: what it was worth on ${dateLabel(openingDate)}`
+              : openingQuestion(kind).replace('today', `on ${dateLabel(openingDate)}`)
+          }
           value={openingText}
           onChangeText={setOpeningText}
           placeholder="0.00"
@@ -272,7 +300,9 @@ export default function AccountScreen() {
         />
         {existing ? (
           <Text style={type.small}>
-            Balance now, after all entries: {formatCents(balance)}
+            {investment
+              ? `What you have put in, after all entries: ${formatCents(balance)}`
+              : `Balance now, after all entries: ${formatCents(balance)}`}
           </Text>
         ) : null}
 
@@ -292,7 +322,9 @@ export default function AccountScreen() {
           <View style={styles.remove}>
             <Notice>
               This account is closed. It is hidden from the lists
-              {balance === 0 ? '.' : `, but it holds ${formatCents(balance)} because one of its old entries was changed.`}
+              {(investment ? worth : balance) === 0
+                ? '.'
+                : `, but it holds ${formatCents(investment ? worth : balance)} because one of its old entries was changed.`}
             </Notice>
             <Button
               kind="quiet"
@@ -310,9 +342,11 @@ export default function AccountScreen() {
         ) : existing ? (
           <View style={styles.remove}>
             <Text style={type.small}>
-              {hasHistory
-                ? 'Closing hides the account. It must be empty first. Its past entries stay in Activity.'
-                : 'This account has no entries, so it can be deleted completely.'}
+              {!hasHistory
+                ? 'This account has no entries, so it can be deleted completely.'
+                : investment
+                  ? 'Closing hides the account. It must be worth nothing first: move the money out, then update its value to 0. Its past entries stay in Activity.'
+                  : 'Closing hides the account. It must be empty first. Its past entries stay in Activity.'}
             </Text>
             <ConfirmButton
               label={hasHistory ? 'Close this account' : 'Delete this account'}
@@ -330,4 +364,5 @@ const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   help: { paddingTop: space.sm },
   remove: { gap: space.sm, marginTop: space.xl },
+  update: { marginTop: space.md },
 });

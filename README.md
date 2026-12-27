@@ -58,7 +58,7 @@ Keep real records for the version you can install by itself (not built yet).
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
 | **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. It can be in another currency, for spending abroad. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
 | **Activity** | Every entry, newest first. One search box covers every account. This month's own spending shows as Mine and Ours. Tap one to see only those. A green tick marks an entry seen on a statement. |
-| **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. **Check a statement** is here too. Closed accounts are at the bottom and can be reopened. |
+| **Accounts** | Each account with its balance, and your net worth on top. **See how it changed** shows net worth by day and by month. An investment account shows what it is worth. People you split bills with are listed with what they owe you or you owe them. **Check a statement** is here too. Closed accounts are at the bottom and can be reopened. |
 | **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
 
 ## The four newer features
@@ -249,6 +249,41 @@ What to know:
 - Yen, won and dong have no cents, so the dot key does nothing for them.
 - A bank alert in another currency opens **+** on that currency.
 
+### Net worth over time
+
+Net worth is everything you own minus everything you owe.
+
+1. On **Accounts**, the card on top shows net worth, and how it moved since
+   yesterday and this month.
+2. Tap **See how it changed**. **By day** lists the last 30 days. **By
+   month** lists the last 12 months. Each row shows net worth at the end of
+   that day or month, and the change from the row before. The bar shows how
+   big that change is.
+3. For an investment account, tap it and then **Update what it is worth**.
+   Look up the total in your broker's or fund's app, type it in S$, and
+   save. To fill in the past, pick an earlier day first.
+
+What to know:
+
+- **The app does not fetch prices yet.** You type what each investment
+  account is worth, as often as you like. Its value changes on the days you
+  update it and stays level in between. Nothing about your holdings leaves
+  the phone.
+- **One value per account per day.** A second value for the same day
+  replaces the first. A value is the worth at the end of that day.
+- **Money you move in after a value is added on top**, until you type the
+  next value. So a top-up never looks like a gain or a loss.
+- **A value never touches your budget.** Only money you move into the
+  account counts there. The value screen shows both: what you put in, and
+  how far up or down it is.
+- **The history is never stored.** Each day's number is worked out from
+  your entries and the values you typed. Fix an old entry, and every day
+  after it is right again by itself.
+- **Today counts everything you have entered**, even an entry dated
+  tomorrow. That keeps it equal to the number on Accounts.
+- **To close an investment account**, move the money out, then update its
+  value to 0.
+
 ## The money rules, in plain words
 
 1. **Money that reaches an everyday account lands in "Left to assign".**
@@ -267,7 +302,8 @@ What to know:
 6. **Investment accounts sit outside the budget.** Their value counts toward
    net worth, but it is not money to spend. Money you move **into** one is
    paid from a bucket, like spending. Money you move back **out** lands in
-   Left to assign.
+   Left to assign. What the account is **worth** is a number you type. It
+   changes net worth and nothing else.
 7. **A split bill leaves the bucket in full at first.** Each other person's
    share goes on their tab. When a person pays you back, that money goes back
    into the bucket it came from, oldest bill first. Left to assign does not
@@ -290,7 +326,8 @@ Three smaller rules keep the numbers honest:
   bucket then stays in the history as "(removed)". It cannot be brought back.
   Make a new one instead.
 - **An account must be empty before you close it.** A closed account can be
-  reopened.
+  reopened. An investment account must be **worth** nothing instead, because
+  what you took out rarely equals what you put in.
 
 ## Where things are
 
@@ -298,7 +335,7 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. `worth.ts` works out net worth for today and for any past day. |
 | `src/online` | **The only code that goes online.** `rates.ts` looks up a day's exchange rate. It sends a currency code and a date, and nothing else. |
 | `src/pdf` | The small pieces around the PDF reader: `extract-text.ts` asks it for a PDF's text, `from-web-view.ts` checks what comes back, and the made-up sample PDFs for the tests. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
@@ -356,18 +393,23 @@ Every file starts with a short note saying what it does and why.
 - **A removed label gets a safe home.** The Theirs label was taken out. An
   old entry that had it now reads Mine. Nothing else about it changes, and it
   is never turned into a debt.
+- **Net worth has no history table.** The only new thing stored is what an
+  investment account was worth on a day, because that is a fact you typed.
+  Net worth for any past day is worked out again from the facts
+  (`worth.ts`). There is no nightly snapshot that could be missed on a day
+  the app stayed closed.
 - **Reading never saves.** An alert or a statement line only fills in the Add
   screen. A guess about money becomes a fact only when you tap Save.
 - **A statement tick remembers the line's date.** That is how one entry can
   never vouch for two different lines.
 - **New storage only adds, never rebuilds.** The second storage step adds
-  columns and one table. Data saved by the first version is kept, and a check
-  proves it.
+  columns and one table. The fourth adds the table of investment values.
+  Data saved by an earlier version is kept, and a check proves it.
 
 ## Checks
 
 ```
-npm test            # 353 automatic checks of the rules and the storage
+npm test            # 415 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -385,7 +427,10 @@ PDFs too. No real statement, account number or bank message is in this repo.
 
 - Accounts held in another currency, and transfers in one
 - Currencies with three digits after the dot, such as the Kuwaiti dinar
-- Live prices for investments, and net worth over time
+- Investment prices the app fetches by itself. Today you type what each
+  investment account is worth. Which price service to use is the owner's
+  choice, because the free ones do not cover everything
+- A list of holdings: how many shares or coins of what
 - Reading receipt photos
 - Backup, or using the same data on two devices
 - Moving money straight from one bucket to another

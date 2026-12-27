@@ -128,14 +128,33 @@ export interface Txn {
 }
 
 /** Everything the app knows. Loaded from the phone's database when the app opens. */
+/**
+ * "On 20 Dec my brokerage account was worth S$15,400."
+ *
+ * An investment's value goes up and down by itself, so the app cannot work
+ * it out from what you put in. You look it up and type it in. That makes it
+ * a fact about one day, like an entry, and it is stored. There is at most
+ * one per account per day.
+ */
+export interface Valuation {
+  id: string;
+  accountId: string;
+  /** The day the value is for, "YYYY-MM-DD". It is the value at the END of that day. */
+  date: string;
+  valueCents: number;
+  createdAt: string;
+}
+
 export interface Ledger {
   accounts: Account[];
   buckets: Bucket[];
   assignments: Assignment[];
   txns: Txn[];
+  /** What investment accounts were worth on the days you updated them. */
+  valuations: Valuation[];
 }
 
-export const EMPTY_LEDGER: Ledger = { accounts: [], buckets: [], assignments: [], txns: [] };
+export const EMPTY_LEDGER: Ledger = { accounts: [], buckets: [], assignments: [], txns: [], valuations: [] };
 
 /**
  * Everyday accounts and people's tabs follow the budget's rules. Investment

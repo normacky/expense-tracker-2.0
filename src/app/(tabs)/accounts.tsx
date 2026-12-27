@@ -3,7 +3,8 @@
  *
  * Every account with its balance, and net worth on top. Everyday accounts
  * are part of the budget. Investment accounts are listed apart, because
- * their value is not money to spend.
+ * their value is not money to spend. An investment shows what it is WORTH:
+ * the value you last typed for it (see engine/worth.ts).
  *
  * People you split bills with are listed here too. Each has a tab: what
  * they owe you, or what you owe them.
@@ -16,8 +17,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Card, Divider, Label, Page, Scroll, TabTitle } from '@/components/ui';
 import { accountBalances, moneySummary } from '@/engine/budget';
-import { formatCents } from '@/engine/money';
+import { dateLabel } from '@/engine/dates';
+import { formatCents, formatSigned } from '@/engine/money';
 import { isInBudget, isPerson, type Account, type AccountKind } from '@/engine/types';
+import { accountWorthOn, valuationOn, worthByDay, worthByMonth, worthOn } from '@/engine/worth';
 import { useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -38,9 +41,26 @@ function tabWords(balance: number): string {
 }
 
 export default function AccountsScreen() {
-  const { ledger } = useStore();
-  const balances = useMemo(() => accountBalances(ledger), [ledger]);
+  const { ledger, today } = useStore();
   const summary = useMemo(() => moneySummary(ledger), [ledger]);
+  const worth = useMemo(() => worthOn(ledger), [ledger]);
+  // How net worth moved since yesterday and since the end of last month. Null on the very first day or month.
+  const sinceYesterday = useMemo(() => worthByDay(ledger, today, 1)[0]?.changeCents ?? null, [ledger, today]);
+  const thisMonth = useMemo(() => worthByMonth(ledger, today, 1)[0]?.changeCents ?? null, [ledger, today]);
+
+  // What each row shows. An everyday account shows its balance. An investment
+  // shows what it is worth, with a few words on where that number comes from.
+  const { balances, notes } = useMemo(() => {
+    const amounts = new Map(accountBalances(ledger));
+    const words = new Map<string, string>();
+    for (const account of ledger.accounts) {
+      if (isPerson(account) || isInBudget(account)) continue;
+      amounts.set(account.id, accountWorthOn(ledger, account));
+      const typed = valuationOn(ledger, account.id);
+      words.set(account.id, typed ? `Value typed for ${dateLabel(typed.date)}` : 'What you put in');
+    }
+    return { balances: amounts, notes: words };
+  }, [ledger]);
 
   const open = ledger.accounts.filter((a) => !a.archived);
   const people = open.filter(isPerson);
@@ -56,15 +76,25 @@ export default function AccountsScreen() {
         <Card>
           <Text style={type.label}>Net worth</Text>
           <Text
-            style={[type.hero, summary.netWorthCents < 0 && { color: colors.red }]}
+            style={[type.hero, worth.netWorthCents < 0 && { color: colors.red }]}
             adjustsFontSizeToFit
             numberOfLines={1}>
-            {formatCents(summary.netWorthCents)}
+            {formatCents(worth.netWorthCents)}
           </Text>
           <Text style={type.small}>Everything you own minus everything you owe.</Text>
+          {sinceYesterday !== null || thisMonth !== null ? (
+            <Text style={[type.small, styles.moved]}>
+              {[
+                sinceYesterday !== null ? `${changeWords(sinceYesterday)} since yesterday` : null,
+                thisMonth !== null ? `${changeWords(thisMonth)} this month` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
+          {/* One total to a line. Side by side, a large amount broke in two on a small phone. */}
           <View style={styles.totals}>
             <View style={styles.total}>
-              {/* Kept short so three totals fit on one line each. */}
               <Text style={type.label}>In budget</Text>
               <Text style={type.amount}>{formatCents(summary.inBudgetCents)}</Text>
             </View>
@@ -77,7 +107,7 @@ export default function AccountsScreen() {
             ) : null}
             <View style={styles.total}>
               <Text style={type.label}>Invested</Text>
-              <Text style={type.amount}>{formatCents(summary.investedCents)}</Text>
+              <Text style={type.amount}>{formatCents(worth.investedCents)}</Text>
             </View>
           </View>
           {summary.owedToYouCents > 0 ? (
@@ -90,6 +120,14 @@ export default function AccountsScreen() {
               “In budget” already takes off {formatCents(summary.youOweCents)} that you owe others.
             </Text>
           ) : null}
+          {open.length > 0 ? (
+            <Button
+              kind="quiet"
+              label="See how it changed"
+              onPress={() => router.push('/worth')}
+              style={styles.changes}
+            />
+          ) : null}
         </Card>
 
         {open.length === 0 ? (
@@ -99,10 +137,11 @@ export default function AccountsScreen() {
         ) : null}
 
         <Group title="Everyday · in your budget" accounts={everyday} balances={balances} />
-        <Group title="Investments · not in your budget" accounts={investments} balances={balances} />
+        <Group title="Investments · not in your budget" accounts={investments} balances={balances} notes={notes} />
         {investments.length > 0 ? (
           <Text style={type.small}>
-            An investment account shows what you have put in. Live market prices come in a later version.
+            An investment shows the value you last typed for it. Open one to update it. The app does not fetch
+            prices yet.
           </Text>
         ) : null}
 
@@ -119,13 +158,26 @@ export default function AccountsScreen() {
           onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new', kind: 'person' } })}
         />
 
-        <Group title="Closed" accounts={closed} balances={balances} />
+        <Group title="Closed" accounts={closed} balances={balances} notes={notes} />
       </Scroll>
     </Page>
   );
 }
 
-function Group({ title, accounts, balances }: { title: string; accounts: Account[]; balances: Map<string, number> }) {
+/** "+S$50.00", "−S$50.00" or "No change". */
+function changeWords(cents: number): string {
+  return cents === 0 ? 'No change' : formatSigned(cents);
+}
+
+function Group({
+  title, accounts, balances, notes,
+}: {
+  title: string;
+  accounts: Account[];
+  balances: Map<string, number>;
+  /** Words under an account's name, in place of its type. Used for investments. */
+  notes?: Map<string, string>;
+}) {
   if (accounts.length === 0) return null;
   return (
     <View>
@@ -150,7 +202,7 @@ function Group({ title, accounts, balances }: { title: string; accounts: Account
                     {account.joint ? <Text style={styles.pill}>Joint</Text> : null}
                   </View>
                   <Text style={type.small}>
-                    {isPerson(account) ? tabWords(balance) : KIND[account.kind].label}
+                    {isPerson(account) ? tabWords(balance) : (notes?.get(account.id) ?? KIND[account.kind].label)}
                     {account.kind === 'card' && balance < 0 ? ' · you owe' : ''}
                   </Text>
                 </View>
@@ -168,9 +220,11 @@ function Group({ title, accounts, balances }: { title: string; accounts: Account
 }
 
 const styles = StyleSheet.create({
-  totals: { flexDirection: 'row', marginTop: space.lg, gap: space.md },
-  total: { flex: 1, gap: 2 },
+  totals: { marginTop: space.lg, gap: space.sm },
+  total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   owed: { marginTop: space.md },
+  moved: { marginTop: space.xs },
+  changes: { marginTop: space.lg },
   empty: { color: colors.muted, textAlign: 'center', paddingVertical: space.lg },
   list: { paddingVertical: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },

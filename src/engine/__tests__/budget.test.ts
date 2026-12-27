@@ -8,6 +8,7 @@ import {
   moneySummary,
 } from '../budget';
 import type { Ledger } from '../types';
+import { worthOn } from '../worth';
 import { account, assign, bucket, expense, income, ledger, person, splitExpense, transfer } from './helpers';
 
 /** Finds one bucket's row in a month's plan. */
@@ -240,7 +241,8 @@ describe('Investment accounts sit outside the budget', () => {
   it('their value is not money to assign, but it is part of net worth', () => {
     const l = ledger({ accounts: [bank, broker] });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(500000);
-    expect(moneySummary(l)).toMatchObject({ inBudgetCents: 500000, investedCents: 2000000, netWorthCents: 2500000 });
+    expect(moneySummary(l).inBudgetCents).toBe(500000);
+    expect(worthOn(l)).toMatchObject({ investedCents: 2000000, netWorthCents: 2500000 });
   });
 
   it('only the monthly amount you invest counts in the budget, paid from a bucket', () => {
@@ -252,20 +254,21 @@ describe('Investment accounts sit outside the budget', () => {
     });
     expect(row(l, '2026-01', investing.id)).toMatchObject({ spentCents: 100000, availableCents: 0 });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(400000);
-    expect(moneySummary(l)).toMatchObject({ inBudgetCents: 400000, investedCents: 2100000, netWorthCents: 2500000 });
+    expect(moneySummary(l).inBudgetCents).toBe(400000);
+    expect(worthOn(l)).toMatchObject({ investedCents: 2100000, netWorthCents: 2500000 });
   });
 
   it('money taken back out of investments lands in Left to assign', () => {
     const l = ledger({ accounts: [bank, broker], txns: [transfer(broker, bank, '2026-02-10', 300000)] });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(500000);
     expect(computeBudget(l, '2026-02').leftToAssignCents).toBe(800000);
-    expect(moneySummary(l).netWorthCents).toBe(2500000);
+    expect(worthOn(l).netWorthCents).toBe(2500000);
   });
 
   it('a dividend paid into the investment account does not touch the budget', () => {
     const l = ledger({ accounts: [bank, broker], txns: [income(broker, '2026-01-20', 5000, 'Dividend')] });
     expect(computeBudget(l, '2026-01').leftToAssignCents).toBe(500000);
-    expect(moneySummary(l).investedCents).toBe(2005000);
+    expect(worthOn(l).investedCents).toBe(2005000);
   });
 });
 

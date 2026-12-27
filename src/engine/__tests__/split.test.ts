@@ -1,6 +1,7 @@
 import { accountBalances, accountBalanceOn, booksGapCents, computeBudget, moneySummary, accountHasHistory } from '../budget';
 import { checkCloseAccount, checkPersonName, checkTxn, tidyTxn } from '../rules';
 import { splitBill } from '../split';
+import { worthOn } from '../worth';
 import type { Txn } from '../types';
 import { account, assign, bucket, expense, income, ledger, person, splitExpense, transfer } from './helpers';
 
@@ -300,7 +301,7 @@ describe('a split bill in the plan (rules 7 and 8)', () => {
     // In the budget: S$880 in the bank, less the S$10 you owe Jo.
     expect(summary.inBudgetCents).toBe(87000);
     // Net worth also counts the S$40 Sam owes you.
-    expect(summary.netWorthCents).toBe(91000);
+    expect(worthOn(l).netWorthCents).toBe(91000);
   });
 
   it('keeps the books balanced through splits, paybacks and friends paying', () => {

@@ -22,7 +22,8 @@ The owner is a **coding beginner** and uses this project to learn.
 - Two-way carry-over, per bucket. Left to assign must not also drop.
 - Joint accounts count in full.
 - Investments: only the money moved in counts in the budget. The value shows
-  under net worth. The app will fetch prices itself (not built yet).
+  under net worth. The owner wants the app to fetch prices itself. That part
+  is NOT built: see "Net worth over time" below for why and what is.
 - Data on the phone for now (SQLite). No server yet.
 - The owner said "not yet" to a build that installs without Expo Go
   (26 Dec 2026). Do not add one unless he asks.
@@ -72,6 +73,41 @@ basis in order to accommodate overseas spending."
   Adding one with 3 needs the number pad, `parseMinor` and the tests changed.
 - A transfer is always in S$. `tidyTxn` clears the pair on a transfer.
 - No table change was needed. The two columns were in step 1 of `MIGRATIONS`.
+
+## Net worth over time (added 27 Dec 2026)
+
+The owner's words: "be able to reflect month-on-month, day-on-day changes to
+the portfolio asset value". He holds US shares, Singapore shares, funds and
+crypto.
+
+- **The one new stored fact is a `Valuation`:** what an investment account
+  was worth at the end of a day, in S$ cents. Table `valuations`, step 4 of
+  `MIGRATIONS`. One per account per day. A second one for the same day
+  replaces the first.
+- **`src/engine/worth.ts` is the ONLY place net worth is worked out.**
+  `moneySummary` in `budget.ts` no longer has it. Nothing about net worth is
+  stored: `worthOn(ledger, date)` runs the same sums with only the facts up
+  to that day. Do not add a snapshot table.
+- **What an investment is worth on a day:** the last value typed on or
+  before that day, plus money moved in on LATER days, less money moved out.
+  With no value typed, it is the starting amount plus the moves. Money moved
+  on the same day as a value is taken to be inside it.
+- **Today counts everything entered**, even an entry dated after today, so
+  the net worth screen equals the Accounts screen. See `pointOn`.
+- **A value never touches the budget.** `booksGapCents` does not read
+  valuations. There is a test that typing a value leaves `moneySummary` alone.
+- **An investment account closes when it is WORTH nothing**, not when its
+  balance is zero (`checkCloseAccount`). A value cannot be removed from a
+  closed account (`checkRemoveValuation`).
+- **Prices are typed, not fetched. No price service has the owner's yes.**
+  He has to choose one first. What was found on 27 Dec 2026: US shares and
+  crypto have free sources, most needing a free account and a key. Singapore
+  shares have no free source that is clearly allowed. Singapore funds have
+  none with a public door at all. Do not add a price service, a key, or a
+  broker link without asking him. When one is added, it should WRITE
+  valuations (or prices) as facts. `worth.ts` should not need to change.
+- Not built: a list of holdings (how many shares of what), and values in
+  another currency. A value is typed in S$.
 
 ## PDF statements (added 27 Dec 2026)
 

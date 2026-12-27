@@ -9,7 +9,9 @@
  * two. A double tap on Save cannot create a second expense.
  */
 
-import type { Account, AccountKind, Assignment, Bucket, Ledger, Share, Txn, TxnType, Whose } from '../engine/types';
+import type {
+  Account, AccountKind, Assignment, Bucket, Ledger, Share, Txn, TxnType, Valuation, Whose,
+} from '../engine/types';
 import type { Db } from './db';
 
 // The database stores true/false as 1/0 and uses snake_case column names.
@@ -28,6 +30,7 @@ interface TxnRow {
   created_at: string; whose: string | null; statement_date: string | null;
 }
 interface ShareRow { txn_id: string; person_id: string; cents: number }
+interface ValuationRow { id: string; account_id: string; date: string; value_cents: number; created_at: string }
 
 /**
  * The "whose" label as the app knows it. Storage step 3 turns every old
@@ -46,6 +49,7 @@ export async function loadLedger(db: Db): Promise<Ledger> {
   const assignments = await db.getAllAsync<AssignmentRow>('SELECT * FROM assignments', []);
   const txns = await db.getAllAsync<TxnRow>('SELECT * FROM transactions ORDER BY date DESC, created_at DESC', []);
   const shareRows = await db.getAllAsync<ShareRow>('SELECT * FROM shares ORDER BY rowid', []);
+  const valuations = await db.getAllAsync<ValuationRow>('SELECT * FROM valuations ORDER BY date DESC', []);
 
   // Group the split-bill shares by the expense they belong to.
   const sharesByTxn = new Map<string, Share[]>();
@@ -73,6 +77,9 @@ export async function loadLedger(db: Db): Promise<Ledger> {
       whose: readWhose(r.whose), shares: sharesByTxn.get(r.id) ?? [], statementDate: r.statement_date,
       createdAt: r.created_at,
     })),
+    valuations: valuations.map((r): Valuation => ({
+      id: r.id, accountId: r.account_id, date: r.date, valueCents: r.value_cents, createdAt: r.created_at,
+    })),
   };
 }
 
@@ -93,7 +100,7 @@ export async function saveAccount(db: Db, a: Account): Promise<void> {
   );
 }
 
-/** Only works for an account with no transactions. The database refuses otherwise. */
+/** Only works for an account with no transactions and no typed values. The database refuses otherwise. */
 export async function deleteAccount(db: Db, id: string): Promise<void> {
   await db.runAsync('DELETE FROM accounts WHERE id = ?', [id]);
 }
@@ -176,12 +183,30 @@ export async function setStatementDate(db: Db, txnId: string, statementDate: str
   await db.runAsync('UPDATE transactions SET statement_date = ? WHERE id = ?', [statementDate, txnId]);
 }
 
+/**
+ * Saves what an investment account was worth on a day. There is one value
+ * per account per day, so a second one for the same day replaces the first.
+ */
+export async function saveValuation(db: Db, v: Valuation): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO valuations (id, account_id, date, value_cents, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (account_id, date) DO UPDATE SET
+       value_cents = excluded.value_cents, created_at = excluded.created_at`,
+    [v.id, v.accountId, v.date, v.valueCents, v.createdAt]
+  );
+}
+
+export async function deleteValuation(db: Db, id: string): Promise<void> {
+  await db.runAsync('DELETE FROM valuations WHERE id = ?', [id]);
+}
+
 /** Wipes all data. The tables stay; only the rows go. */
 export async function eraseEverything(db: Db): Promise<void> {
   await db.withTransactionAsync(async () => {
     // Order matters: rows that point at other rows go first.
     await db.execAsync(
-      'DELETE FROM shares; DELETE FROM transactions; DELETE FROM assignments; DELETE FROM buckets; DELETE FROM accounts;'
+      'DELETE FROM valuations; DELETE FROM shares; DELETE FROM transactions; DELETE FROM assignments; DELETE FROM buckets; DELETE FROM accounts;'
     );
   });
 }

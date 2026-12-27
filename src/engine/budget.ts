@@ -117,7 +117,7 @@ function add(map: Map<string, number>, key: string, cents: number) {
 }
 
 /** Which accounts one transaction moves, and by how much. A person's tab is an account too. */
-function accountMoves(txn: Txn): [accountId: string, cents: number][] {
+export function accountMoves(txn: Txn): [accountId: string, cents: number][] {
   if (txn.type === 'income') return [[txn.accountId, txn.amountCents]];
   if (txn.type === 'expense') {
     // Rule 7: each other person's share lands on their tab. They owe it to you.
@@ -399,18 +399,17 @@ export interface MoneySummary {
   youOweCents: number;
   /** everyday − you owe. The money the plan runs on. */
   inBudgetCents: number;
-  /** Total in investment accounts. */
-  investedCents: number;
-  /** Everything you own minus everything you owe. */
-  netWorthCents: number;
 }
 
+/**
+ * The money the budget cares about. Investments and net worth are NOT here:
+ * they are in worth.ts, the one place that works them out.
+ */
 export function moneySummary(ledger: Ledger): MoneySummary {
   const balances = accountBalances(ledger);
   let everydayCents = 0;
   let owedToYouCents = 0;
   let youOweCents = 0;
-  let investedCents = 0;
   for (const account of ledger.accounts) {
     const balance = balances.get(account.id) ?? 0;
     if (isPerson(account)) {
@@ -418,16 +417,9 @@ export function moneySummary(ledger: Ledger): MoneySummary {
       else youOweCents += -balance;
     } else if (isInBudget(account)) {
       everydayCents += balance;
-    } else {
-      investedCents += balance;
     }
   }
-  const inBudgetCents = everydayCents - youOweCents;
-  return {
-    everydayCents, owedToYouCents, youOweCents, inBudgetCents, investedCents,
-    // Money owed to you is yours, so it is part of what you are worth.
-    netWorthCents: inBudgetCents + owedToYouCents + investedCents,
-  };
+  return { everydayCents, owedToYouCents, youOweCents, inBudgetCents: everydayCents - youOweCents };
 }
 
 /**
@@ -497,10 +489,14 @@ export function bucketHasHistory(ledger: Ledger, bucketId: string): boolean {
 
 /** True when any transaction touches the account, or a split bill names this person. */
 export function accountHasHistory(ledger: Ledger, accountId: string): boolean {
-  return ledger.txns.some(
-    (txn) =>
-      txn.accountId === accountId ||
-      txn.toAccountId === accountId ||
-      txn.shares.some((share) => share.personId === accountId)
+  return (
+    ledger.txns.some(
+      (txn) =>
+        txn.accountId === accountId ||
+        txn.toAccountId === accountId ||
+        txn.shares.some((share) => share.personId === accountId)
+    ) ||
+    // A value typed for an investment account is history too.
+    ledger.valuations.some((valuation) => valuation.accountId === accountId)
   );
 }

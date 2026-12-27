@@ -78,5 +78,5 @@ export function transfer(from: Account, to: Account, date: string, amountCents: 
 }
 
 export function ledger(parts: Partial<Ledger>): Ledger {
-  return { accounts: [], buckets: [], assignments: [], txns: [], ...parts };
+  return { accounts: [], buckets: [], assignments: [], txns: [], valuations: [], ...parts };
 }

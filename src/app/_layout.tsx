@@ -50,6 +50,8 @@ export default function RootLayout() {
           <Stack.Screen name="account/[id]" />
           <Stack.Screen name="alert" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="statement" />
+          <Stack.Screen name="worth" />
+          <Stack.Screen name="value/[accountId]" />
         </Stack>
       </StartupGate>
       <StatusBar style="dark" />

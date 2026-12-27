@@ -1,9 +1,9 @@
 import { booksGapCents, computeBudget } from '../../engine/budget';
-import type { Account, Bucket, Txn } from '../../engine/types';
+import type { Account, Bucket, Txn, Valuation } from '../../engine/types';
 import { PERSON_START } from '../../engine/types';
 import {
-  clearLaterAssignments, deleteAccount, deleteBucket, deleteTxn, eraseEverything, loadLedger,
-  saveAccount, saveBucket, saveTxn, setAssignment, setStatementDate,
+  clearLaterAssignments, deleteAccount, deleteBucket, deleteTxn, deleteValuation, eraseEverything, loadLedger,
+  saveAccount, saveBucket, saveTxn, saveValuation, setAssignment, setStatementDate,
 } from '../repo';
 import { migrate, SCHEMA_VERSION } from '../schema';
 import { openTestDb } from './node-db';
@@ -33,7 +33,7 @@ describe('migrate', () => {
     const db = await freshDb();
     const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
     expect(row?.user_version).toBe(SCHEMA_VERSION);
-    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [] });
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [], valuations: [] });
   });
 
   it('is safe to run again and keeps the data', async () => {
@@ -227,7 +227,7 @@ describe('deleting', () => {
     await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 50000 });
     await saveTxn(db, coffee);
     await eraseEverything(db);
-    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [] });
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [], valuations: [] });
   });
 });
 
@@ -399,7 +399,7 @@ describe('people, splits, labels and statement ticks', () => {
     const db = await dbWithPeople();
     await saveTxn(db, dinner);
     await eraseEverything(db);
-    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [] });
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [], valuations: [] });
     expect(await db.getAllAsync('SELECT * FROM shares', [])).toEqual([]);
   });
 
@@ -411,5 +411,88 @@ describe('people, splits, labels and statement ticks', () => {
     expect(booksGapCents(ledger)).toBe(0);
     // The whole S$120 left the bucket. S$70 of it is owed back by Sam and Jo.
     expect(computeBudget(ledger, '2026-01').buckets[0]).toMatchObject({ spentCents: 12000, owedBackCents: 7000 });
+  });
+});
+
+describe('what an investment account was worth on a day (step 4)', () => {
+  const broker: Account = { ...bank, id: 'acc-broker', name: 'Brokerage', kind: 'investment', joint: false, openingCents: 2000000, sortOrder: 3 };
+  const value = (id: string, date: string, valueCents: number): Valuation => ({
+    id, accountId: broker.id, date, valueCents, createdAt: `${date}T12:00:00.000Z`,
+  });
+  async function withBroker() {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveAccount(db, broker);
+    return db;
+  }
+
+  it('gives back exactly what was saved, newest day first', async () => {
+    const db = await withBroker();
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    await saveValuation(db, value('v2', '2026-01-20', 1990000));
+    expect((await loadLedger(db)).valuations).toEqual([value('v2', '2026-01-20', 1990000), value('v1', '2026-01-10', 2050000)]);
+  });
+
+  it('a second value for the same account and day replaces the first', async () => {
+    const db = await withBroker();
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    await saveValuation(db, { ...value('v2', '2026-01-10', 2075000), createdAt: '2026-01-10T18:00:00.000Z' });
+    const saved = (await loadLedger(db)).valuations;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ date: '2026-01-10', valueCents: 2075000, createdAt: '2026-01-10T18:00:00.000Z' });
+  });
+
+  it('deleting one leaves the others', async () => {
+    const db = await withBroker();
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    await saveValuation(db, value('v2', '2026-01-20', 1990000));
+    await deleteValuation(db, 'v1');
+    expect((await loadLedger(db)).valuations.map((v) => v.id)).toEqual(['v2']);
+  });
+
+  it('the database refuses a value below zero, a half cent, a bad date and an account that is not there', async () => {
+    const db = await withBroker();
+    await expect(saveValuation(db, value('v1', '2026-01-10', -1))).rejects.toThrow();
+    await expect(saveValuation(db, value('v2', '2026-01-10', 10.5))).rejects.toThrow();
+    await expect(saveValuation(db, value('v3', '10 Jan 2026', 100))).rejects.toThrow();
+    await expect(saveValuation(db, { ...value('v4', '2026-01-10', 100), accountId: 'nobody' })).rejects.toThrow();
+    expect((await loadLedger(db)).valuations).toEqual([]);
+  });
+
+  it('the database refuses to delete an account that has a value', async () => {
+    const db = await withBroker();
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    await expect(deleteAccount(db, broker.id)).rejects.toThrow();
+  });
+
+  it('eraseEverything removes values too', async () => {
+    const db = await withBroker();
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    await eraseEverything(db);
+    expect(await loadLedger(db)).toEqual({ accounts: [], buckets: [], assignments: [], txns: [], valuations: [] });
+  });
+
+  it('upgrading from the version before keeps every row and adds an empty list of values', async () => {
+    const db = openTestDb();
+    await migrate(db, 3); // the tables as they were before values existed
+    await saveAccount(db, bank);
+    await saveAccount(db, broker);
+    await saveBucket(db, food);
+    await setAssignment(db, { bucketId: food.id, month: '2026-01', cents: 30000 });
+    await saveTxn(db, coffee);
+    const before = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
+    expect(before?.user_version).toBe(3);
+
+    await migrate(db); // what happens when the new app opens the old data
+
+    const ledger = await loadLedger(db);
+    expect(ledger.accounts.map((a) => a.id)).toEqual([bank.id, broker.id]);
+    expect(ledger.txns).toEqual([coffee]);
+    expect(ledger.assignments).toEqual([{ bucketId: food.id, month: '2026-01', cents: 30000 }]);
+    expect(ledger.valuations).toEqual([]);
+    expect(booksGapCents(ledger)).toBe(0);
+    // And the new table works on the upgraded data.
+    await saveValuation(db, value('v1', '2026-01-10', 2050000));
+    expect((await loadLedger(db)).valuations).toHaveLength(1);
   });
 });

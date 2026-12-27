@@ -25,8 +25,13 @@ import * as repo from '../db/repo';
 import { accountHasHistory, assignmentThatEmpties, bucketHasHistory, computeBudget } from '../engine/budget';
 import { monthOf, todayLocal } from '../engine/dates';
 import { MAX_CENTS } from '../engine/money';
-import { checkAccountName, checkBucketName, checkCloseAccount, checkPersonName, checkTxn, tidyTxn } from '../engine/rules';
-import { EMPTY_LEDGER, PERSON_START, type Account, type Bucket, type Ledger, type Txn } from '../engine/types';
+import {
+  checkAccountName, checkBucketName, checkCloseAccount, checkPersonName, checkRemoveValuation, checkTxn,
+  checkValuation, tidyTxn,
+} from '../engine/rules';
+import {
+  EMPTY_LEDGER, PERSON_START, type Account, type Bucket, type Ledger, type Txn, type Valuation,
+} from '../engine/types';
 import { exampleLedger, starterBuckets } from './seed';
 
 /** Makes a new unique id, such as "3f2c…". Used for every new row. */
@@ -62,6 +67,9 @@ interface Store {
   removeTxn: (txnId: string) => Promise<Outcome>;
   /** Ticks entries as "seen on a statement", each with the date of the line it matched. */
   tickOnStatement: (ticks: { txnId: string; statementDate: string }[]) => Promise<Outcome>;
+  /** Saves what an investment account was worth at the end of a day. A second value for the same day replaces the first. */
+  saveValuation: (accountId: string, date: string, valueCents: number) => Promise<Outcome>;
+  removeValuation: (valuationId: string) => Promise<Outcome>;
   addStarterBuckets: () => Promise<Outcome>;
   loadExample: () => Promise<Outcome>;
   eraseAll: () => Promise<Outcome>;
@@ -313,6 +321,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return null;
         }),
 
+      saveValuation: (accountId, date, valueCents) =>
+        change(async (db, current) => {
+          const valuation: Valuation = {
+            id: newId(), accountId, date, valueCents, createdAt: new Date().toISOString(),
+          };
+          const problem = checkValuation(valuation, current, todayLocal());
+          if (problem) return problem;
+          await repo.saveValuation(db, valuation);
+          return null;
+        }),
+
+      removeValuation: (valuationId) =>
+        change(async (db, current) => {
+          const problem = checkRemoveValuation(current, valuationId);
+          if (problem) return problem;
+          await repo.deleteValuation(db, valuationId);
+          return null;
+        }),
+
       addStarterBuckets: () =>
         change(async (db, current) => {
           const taken = new Set(current.buckets.filter((b) => !b.archived).map((b) => b.name.toLowerCase()));
@@ -336,6 +363,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             for (const bucket of example.buckets) await repo.saveBucket(db, bucket);
             for (const assignment of example.assignments) await repo.setAssignment(db, assignment);
             for (const txn of example.txns) await repo.saveTxn(db, txn);
+            for (const valuation of example.valuations) await repo.saveValuation(db, valuation);
           });
           return null;
         }),

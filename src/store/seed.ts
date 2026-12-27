@@ -8,7 +8,9 @@
  */
 
 import { addDays, addMonths, monthOf } from '../engine/dates';
-import { PERSON_START, type Account, type Assignment, type Bucket, type Ledger, type Txn } from '../engine/types';
+import {
+  PERSON_START, type Account, type Assignment, type Bucket, type Ledger, type Txn, type Valuation,
+} from '../engine/types';
 
 const STARTERS: [emoji: string, name: string][] = [
   ['🛒', 'Groceries'],
@@ -121,5 +123,18 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     spend(ago(0), card, 'Groceries', 5615, 'Sheng Siong'),
   ];
 
-  return { accounts, buckets, assignments, txns };
+  // What the example brokerage account was worth on three days, as if you
+  // had looked it up and typed it in. Net worth changes on those days.
+  // (These may fall in last month. The account starts on the 1st of last
+  // month, so nine days back is never before its start.)
+  // Each value is what had been put in by that day, plus or minus a little
+  // for the market: up S$125, then down S$20, then up S$340.
+  const worth = (daysAgo: number, marketCents: number): Valuation => {
+    const date = addDays(today, -daysAgo);
+    const putIn = 1500000 + (date >= lastMonthDay(26) ? 100000 : 0);
+    return { id: newId(), accountId: broker.id, date, valueCents: putIn + marketCents, createdAt: `${date}T12:00:00.000Z` };
+  };
+  const valuations = [worth(9, 12500), worth(4, -2000), worth(1, 34000)];
+
+  return { accounts, buckets, assignments, txns, valuations };
 }
