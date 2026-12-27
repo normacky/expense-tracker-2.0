@@ -101,6 +101,16 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (txn_id, person_id)
   );
   `,
+
+  // Step 3: the "theirs" label is gone (the owner's choice, 27 Dec 2026).
+  //
+  // An entry saved as "theirs" becomes "mine". Nothing else about it changes:
+  // its amount, bucket and account stay, and it is never turned into a debt.
+  // (The rule on the column above still allows the old word. That is
+  // harmless: the app no longer writes it.)
+  `
+  UPDATE transactions SET whose = 'mine' WHERE whose = 'theirs';
+  `,
 ];
 
 /** How many steps this version of the app knows. */

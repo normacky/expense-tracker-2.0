@@ -25,9 +25,19 @@ interface TxnRow {
   id: string; type: TxnType; date: string; amount_cents: number;
   account_id: string; to_account_id: string | null; bucket_id: string | null;
   payee: string; note: string; foreign_currency: string | null; foreign_cents: number | null;
-  created_at: string; whose: Whose | null; statement_date: string | null;
+  created_at: string; whose: string | null; statement_date: string | null;
 }
 interface ShareRow { txn_id: string; person_id: string; cents: number }
+
+/**
+ * The "whose" label as the app knows it. Storage step 3 turns every old
+ * "theirs" into "mine". This does the same for any stray one, so a word the
+ * app no longer knows can never reach a screen.
+ */
+function readWhose(stored: string | null): Whose | null {
+  if (stored === null) return null;
+  return stored === 'ours' ? 'ours' : 'mine';
+}
 
 /** Reads everything. Called when the app opens and after every change. */
 export async function loadLedger(db: Db): Promise<Ledger> {
@@ -60,7 +70,7 @@ export async function loadLedger(db: Db): Promise<Ledger> {
       accountId: r.account_id, toAccountId: r.to_account_id, bucketId: r.bucket_id,
       payee: r.payee, note: r.note,
       foreignCurrency: r.foreign_currency, foreignCents: r.foreign_cents,
-      whose: r.whose, shares: sharesByTxn.get(r.id) ?? [], statementDate: r.statement_date,
+      whose: readWhose(r.whose), shares: sharesByTxn.get(r.id) ?? [], statementDate: r.statement_date,
       createdAt: r.created_at,
     })),
   };

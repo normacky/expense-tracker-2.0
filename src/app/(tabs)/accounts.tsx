@@ -82,7 +82,7 @@ export default function AccountsScreen() {
           </View>
           {summary.owedToYouCents > 0 ? (
             <Text style={[type.small, styles.owed]}>
-              Money owed to you joins your budget when it is paid.
+              Money owed to you goes back into its bucket when it is paid.
             </Text>
           ) : null}
           {summary.youOweCents > 0 ? (

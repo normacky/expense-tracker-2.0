@@ -26,10 +26,16 @@ The owner is a **coding beginner** and uses this project to learn.
 - Data on the phone for now (SQLite). No server yet.
 - The owner said "not yet" to a build that installs without Expo Go
   (26 Dec 2026). Do not add one unless he asks.
-- Split bills: money others owe the owner is **not in the plan until they
-  pay**. It is taken out of Left to assign while a tab is above zero. The
-  owner chose this ("Not until paid", 26 Dec 2026). Money the owner owes a
-  person still works like a card. He was not asked about that side.
+- Split bills: **the whole bill leaves the bucket at first. A payback goes
+  back into the bucket it came from.** Left to assign does not move. The
+  owner's words (27 Dec 2026): "include the full cost and then reinstate it
+  only when someone has paid". An earlier build took the others' shares out
+  of Left to assign instead. That was a misreading, so do not go back to it.
+  Money the owner owes a person works like a card. He was not asked about
+  that side.
+- Labels are **Mine and Ours only**. The owner had Theirs removed (27 Dec
+  2026). A bill that is all for someone else is a split with "They owe all".
+  Old Theirs entries read Mine and are never turned into a debt.
 
 ## Rules that protect the money (non-negotiable)
 
@@ -40,9 +46,10 @@ The owner is a **coding beginner** and uses this project to learn.
   assign are worked out in `src/engine/budget.ts` from the stored facts.
 - **Every money rule has a test.** Change a rule, change its test in the same
   commit. `booksGapCents` must stay 0.
-- **Money owed to the owner is looked at per person and per month end.**
-  `owedToYouAtMonthEnds` in `budget.ts` does it. Only the part of a tab above
-  zero is kept out, and one person's tab is never set against another's.
+- **What people owe is worked out by `tabMoves` in `budget.ts`.** It walks
+  every bill and payback in date order, per person. A payback pays off the
+  oldest bill first and returns to that bill's bucket. One person's tab is
+  never set against another's. Nothing about it is stored.
 - **All writes go through `src/store/store.tsx`**, which checks them with
   `src/engine/rules.ts` first. Screens never touch the database.
 - **Changing tables:** add a new step to `MIGRATIONS` in `src/db/schema.ts`.
@@ -82,6 +89,10 @@ The owner is a **coding beginner** and uses this project to learn.
   list, which is ignored.
 - A person is saved in the `accounts` table as kind `cash` with `person = 1`.
   `repo.ts` turns that into kind `person`. See step 2 in `schema.ts` for why.
+- The `whose` column still allows the old word `theirs`. Step 3 rewrote the
+  rows and `repo.ts` reads any stray one as `mine`. The app never writes it.
+- The round grey gear floating over the top right corner in Expo Go is Expo
+  Go's own tools button, not part of this app. Keep buttons out from under it.
 
 ## Before saying a change works
 

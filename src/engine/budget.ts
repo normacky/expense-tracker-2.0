@@ -31,18 +31,21 @@
  *    from a bucket, like spending. Moving money back OUT lands in
  *    "Left to assign". The investment's value itself is never money to spend.
  *
- * 7. SPLIT BILLS. When you pay a bill for a group, only YOUR share is spent
- *    from the bucket. Each other person's share goes onto their tab: they owe
- *    you that much.
+ * 7. SPLIT BILLS. When you pay a bill for a group, the WHOLE bill is spent
+ *    from the bucket at first. Each other person's share goes onto their tab:
+ *    they owe you that much. When a person pays you back, that money goes
+ *    back into the bucket it came from. If they owe you for several bills,
+ *    the oldest one is paid off first. "Left to assign" never moves.
+ *    (The owner chose this on 27 Dec 2026: count the full cost, and put it
+ *    back only when someone has paid.)
  *
- * 8. MONEY OTHERS OWE YOU IS NOT IN THE PLAN UNTIL THEY PAY. While a person's
- *    tab is above zero, that amount is taken out of "Left to assign". It
- *    comes back when they pay you. So you can never give a job to money that
- *    is not in your accounts yet. (The owner chose this on 26 Dec 2026.)
- *
- *    Money YOU owe a person works like a card. It already counts against the
- *    plan, so paying them back changes nothing (rule 5). Each person is
- *    looked at alone: what Sam owes you is never set against what you owe Jo.
+ * 8. OTHER MONEY WITH A PERSON.
+ *    - Money you simply hand a person (a transfer, no bill) has no bucket. It
+ *      is taken out of "Left to assign" until they pay it back.
+ *    - Money YOU owe a person works like a card. It already counts against
+ *      the plan, so paying them back changes nothing (rule 5).
+ *    - Each person is looked at alone: what Sam owes you is never set
+ *      against what you owe Jo.
  *
  * HOW CARRY-OVER IS WORKED OUT
  *
@@ -62,9 +65,13 @@ export interface BucketMonth {
   carriedCents: number;
   /** Set aside for it this month. */
   assignedCents: number;
-  /** Spent from it (or moved to investments) this month. */
+  /** Spent from it (or moved to investments) this month. A split bill counts in full (rule 7). */
   spentCents: number;
-  /** carried + assigned − spent. What is left to spend. */
+  /** Paid back into it this month by people who owed you for a split bill. */
+  paidBackCents: number;
+  /** Still owed back to it by other people when the month ended. Already inside "spent". */
+  owedBackCents: number;
+  /** carried + assigned − spent + paid back. What is left to spend. */
   availableCents: number;
 }
 
@@ -73,7 +80,7 @@ export interface MonthBudget {
   month: string;
   /** Money in everyday accounts that has no job yet, in this month or any later one. */
   leftToAssignCents: number;
-  /** What others owed you when this month ended. Rule 8 keeps it out of "Left to assign". */
+  /** What others owed you when this month ended. It is not in the plan until they pay (rules 7 and 8). */
   owedToYouCents: number;
   /** Money that is free this month but that a later month has already assigned. */
   heldForLaterCents: number;
@@ -81,6 +88,8 @@ export interface MonthBudget {
   assignedCents: number;
   /** Total spent across all buckets this month. */
   spentCents: number;
+  /** Total paid back into buckets this month by people who owed you. */
+  paidBackCents: number;
   /** Money that came into the budget this month (income, and money back from investments). */
   incomeCents: number;
   /** Added up across every overspent bucket: how far below zero they are. */
@@ -119,42 +128,94 @@ function accountMoves(txn: Txn): [accountId: string, cents: number][] {
   return [[txn.accountId, -txn.amountCents], [txn.toAccountId, txn.amountCents]];
 }
 
+/** One movement of money between the plan and what people owe you. */
+export interface TabMove {
+  month: string;
+  /** The bucket the money left, or goes back to. Empty means "Left to assign": money lent with no bill. */
+  bucketId: string | null;
+  /** 'out': a person now owes you this. 'back': they paid it back. */
+  kind: 'out' | 'back';
+  cents: number;
+}
+
 /**
- * Rule 8. What others owed you at the END of each month in which a tab moved,
- * oldest month first. A tab below zero (you owe them) adds nothing here.
+ * RULES 7 AND 8. Walks through everything that touched a person's tab, in
+ * the order it happened, and says what each step does to the plan.
+ *
+ * For each person it keeps two things:
+ * - what YOU owe THEM (one number), and
+ * - a list of the amounts THEY owe YOU, oldest first. Each amount remembers
+ *   the bucket it came from.
+ *
+ * Something that raises a tab (their share of a bill, money you hand them)
+ * first pays off what you owe them. Only the rest becomes money they owe you.
+ * Something that lowers a tab (they pay you, or they pay for something of
+ * yours) pays off what they owe you, oldest first, and each part goes back to
+ * its bucket. Anything left over is money you now owe them.
  */
-export function owedToYouAtMonthEnds(ledger: Ledger): { month: string; cents: number }[] {
+export function tabMoves(ledger: Ledger): TabMove[] {
   const people = ledger.accounts.filter(isPerson);
   if (people.length === 0) return [];
   const isPersonId = new Set(people.map((person) => person.id));
 
-  // For each month, how far each person's tab moved in it.
-  const movesByMonth = new Map<string, Map<string, number>>();
-  const note = (month: string, personId: string, cents: number) => {
-    const moves = movesByMonth.get(month) ?? new Map<string, number>();
-    movesByMonth.set(month, moves);
-    add(moves, personId, cents);
+  const youOwe = new Map<string, number>();
+  const theyOwe = new Map<string, { bucketId: string | null; cents: number }[]>();
+  const moves: TabMove[] = [];
+
+  const raise = (personId: string, cents: number, bucketId: string | null, month: string) => {
+    const debt = youOwe.get(personId) ?? 0;
+    const paysOffDebt = Math.min(debt, cents);
+    youOwe.set(personId, debt - paysOffDebt);
+    const rest = cents - paysOffDebt;
+    if (rest <= 0) return;
+    const owed = theyOwe.get(personId) ?? [];
+    theyOwe.set(personId, owed);
+    owed.push({ bucketId, cents: rest });
+    moves.push({ month, bucketId, kind: 'out', cents: rest });
   };
-  // A tab starts at zero today. This line keeps the sums right if that ever changes.
-  for (const person of people) {
-    if (person.openingCents !== 0) note(monthOf(person.openingDate), person.id, person.openingCents);
-  }
-  for (const txn of ledger.txns) {
-    for (const [accountId, cents] of accountMoves(txn)) {
-      if (isPersonId.has(accountId)) note(monthOf(txn.date), accountId, cents);
+
+  const lower = (personId: string, cents: number, month: string) => {
+    const owed = theyOwe.get(personId) ?? [];
+    let left = cents;
+    while (left > 0 && owed.length > 0) {
+      const oldest = owed[0];
+      const paid = Math.min(oldest.cents, left);
+      oldest.cents -= paid;
+      left -= paid;
+      moves.push({ month, bucketId: oldest.bucketId, kind: 'back', cents: paid });
+      if (oldest.cents === 0) owed.shift();
     }
+    if (left > 0) add(youOwe, personId, left);
+  };
+
+  // A tab starts at zero today. These lines keep the sums right if that ever changes.
+  for (const person of people) {
+    if (person.openingCents > 0) raise(person.id, person.openingCents, null, monthOf(person.openingDate));
+    if (person.openingCents < 0) youOwe.set(person.id, -person.openingCents);
   }
 
-  // Walk the months in order, keeping each person's tab as it stood at month end.
-  const tabs = new Map<string, number>();
-  const monthEnds: { month: string; cents: number }[] = [];
-  for (const month of [...movesByMonth.keys()].sort()) {
-    for (const [personId, cents] of movesByMonth.get(month) ?? []) add(tabs, personId, cents);
-    let owed = 0;
-    for (const tab of tabs.values()) if (tab > 0) owed += tab;
-    monthEnds.push({ month, cents: owed });
+  // Oldest first. Entries on the same day go in the order they were added.
+  const inOrder = [...ledger.txns].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+  );
+  for (const txn of inOrder) {
+    const month = monthOf(txn.date);
+    if (txn.type === 'expense') {
+      // A bill you paid: each share is owed to you, and remembers the bill's bucket.
+      for (const share of txn.shares) {
+        if (isPersonId.has(share.personId)) raise(share.personId, share.cents, txn.bucketId, month);
+      }
+      // A person paid for something of yours.
+      if (isPersonId.has(txn.accountId)) lower(txn.accountId, txn.amountCents, month);
+    } else if (txn.type === 'transfer') {
+      if (isPersonId.has(txn.accountId)) lower(txn.accountId, txn.amountCents, month);
+      if (txn.toAccountId && isPersonId.has(txn.toAccountId)) raise(txn.toAccountId, txn.amountCents, null, month);
+    } else if (isPersonId.has(txn.accountId)) {
+      // The rules refuse income into a person. If one exists anyway, it only raises the tab.
+      raise(txn.accountId, txn.amountCents, null, month);
+    }
   }
-  return monthEnds;
+  return moves;
 }
 
 /** Rules 1, 3, 5, 6 and 7 for a single transaction. */
@@ -198,6 +259,8 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
   const carried = new Map<string, number>(); // per bucket, from all earlier months
   const assigned = new Map<string, number>(); // per bucket, this month
   const spent = new Map<string, number>(); // per bucket, this month
+  const paidBack = new Map<string, number>(); // per bucket, this month: money people paid back
+  const owedBack = new Map<string, number>(); // per bucket: still owed back when this month ends
   let inflowToDate = 0; // all money that ever entered the budget, up to this month
   let assignedToDate = 0; // all money ever given a job, up to this month
   let incomeThisMonth = 0;
@@ -240,20 +303,29 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
     }
   }
 
-  // Rule 8: money others owe you is out of the plan until they pay. A later
-  // month in which the amount owed goes up takes that much out of that month.
-  // A later month in which it goes down (someone paid) puts it back.
+  // Rules 7 and 8: money that people owe you, and money they paid back.
   let owedToYou = 0; // what others owed you when this month ended
-  let owedSoFar = 0;
-  for (const monthEnd of owedToYouAtMonthEnds(ledger)) {
-    const change = monthEnd.cents - owedSoFar;
-    owedSoFar = monthEnd.cents;
-    if (monthEnd.month <= month) owedToYou = monthEnd.cents;
-    else add(laterChange, monthEnd.month, -change);
+  for (const move of tabMoves(ledger)) {
+    const sign = move.kind === 'out' ? -1 : 1; // 'out' leaves the plan, 'back' returns to it
+    if (move.bucketId === null) {
+      // Money lent with no bill comes out of "Left to assign", and goes back there.
+      if (move.month <= month) inflowToDate += sign * move.cents;
+      else add(laterChange, move.month, sign * move.cents);
+    } else if (move.month === month) {
+      // A split bill: the others' shares are spent from the bucket until they pay.
+      add(move.kind === 'out' ? spent : paidBack, move.bucketId, move.cents);
+    } else if (move.month < month) {
+      add(carried, move.bucketId, sign * move.cents);
+    }
+    if (move.month <= month) {
+      owedToYou -= sign * move.cents;
+      if (move.bucketId !== null) add(owedBack, move.bucketId, -sign * move.cents);
+    }
   }
 
   let assignedTotal = 0;
   let spentTotal = 0;
+  let paidBackTotal = 0;
   let shortfall = 0;
   let overspentCount = 0;
   const rows: BucketMonth[] = [];
@@ -263,24 +335,27 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
     const carriedCents = carried.get(bucket.id) ?? 0;
     const assignedCents = assigned.get(bucket.id) ?? 0;
     const spentCents = spent.get(bucket.id) ?? 0;
-    const availableCents = carriedCents + assignedCents - spentCents; // Rule 4
+    const paidBackCents = paidBack.get(bucket.id) ?? 0;
+    const owedBackCents = owedBack.get(bucket.id) ?? 0;
+    const availableCents = carriedCents + assignedCents - spentCents + paidBackCents; // Rules 4 and 7
 
     assignedTotal += assignedCents;
     spentTotal += spentCents;
+    paidBackTotal += paidBackCents;
     if (availableCents < 0) {
       shortfall += -availableCents;
       overspentCount += 1;
     }
 
     // A removed bucket only shows in months where it still held money or was spent from.
-    if (showAll || !bucket.archived || availableCents !== 0 || spentCents !== 0) {
-      rows.push({ bucket, carriedCents, assignedCents, spentCents, availableCents });
+    if (showAll || !bucket.archived || availableCents !== 0 || spentCents !== 0 || paidBackCents !== 0) {
+      rows.push({ bucket, carriedCents, assignedCents, spentCents, paidBackCents, owedBackCents, availableCents });
     }
   }
 
   // Rule 2, second half. Walk forward through the later months. The money
   // that is truly free now is the LOWEST point the running total reaches.
-  const freeThisMonth = inflowToDate - assignedToDate - owedToYou;
+  const freeThisMonth = inflowToDate - assignedToDate;
   let running = freeThisMonth;
   let lowest = freeThisMonth;
   for (const laterMonth of [...laterChange.keys()].sort()) {
@@ -296,6 +371,7 @@ export function computeBudget(ledger: Ledger, month: string, showAll = false): M
     heldForLaterCents: Math.max(freeThisMonth, 0) - Math.max(lowest, 0),
     assignedCents: assignedTotal,
     spentCents: spentTotal,
+    paidBackCents: paidBackTotal,
     incomeCents: incomeThisMonth,
     shortfallCents: shortfall,
     overspentCount,
@@ -317,7 +393,7 @@ export function accountBalances(ledger: Ledger): Map<string, number> {
 export interface MoneySummary {
   /** Cash + bank − card debt. The money that is really in your own accounts. */
   everydayCents: number;
-  /** Added up across people whose tab is above zero: what others owe you. Not in the plan (rule 8). */
+  /** Added up across people whose tab is above zero: what others owe you. Not in the plan until paid. */
   owedToYouCents: number;
   /** Added up across people whose tab is below zero: what you owe others. */
   youOweCents: number;
@@ -368,7 +444,8 @@ export function accountBalanceOn(ledger: Ledger, accountId: string, date: string
  *
  * One fact must always be true: the money in your everyday accounts, minus
  * what you owe other people, equals "Left to assign" plus what every bucket
- * holds. (Money others owe you is on neither side. Rule 8 keeps it out.)
+ * holds. (Money others owe you is on neither side. Rules 7 and 8 keep it
+ * out of the plan until it is paid.)
  * If the two sides ever differ, a rule above is broken somewhere.
  *
  * Returns the gap in cents. It must always be 0.

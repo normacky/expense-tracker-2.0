@@ -13,7 +13,8 @@
  * - investment: tracked for net worth only. Its value is NOT money to spend.
  * - person: someone you split bills with. Their "tab" is a running total.
  *   Above zero, they owe you. That money is NOT in the plan until they pay
- *   (rule 8 in budget.ts). Below zero, you owe them, which works like a card.
+ *   (rules 7 and 8 in budget.ts). Below zero, you owe them, which works like
+ *   a card.
  */
 export type AccountKind = 'cash' | 'bank' | 'card' | 'investment' | 'person';
 
@@ -61,8 +62,12 @@ export interface Assignment {
 
 export type TxnType = 'expense' | 'income' | 'transfer';
 
-/** A label for whose spending an entry is: yours, your partner's, or shared. */
-export type Whose = 'mine' | 'theirs' | 'ours';
+/**
+ * A label for whose spending an entry is: yours, or shared.
+ * (There was a third label, "theirs". The owner removed it on 27 Dec 2026.
+ * A bill that is all for someone else is now a split where they owe all of it.)
+ */
+export type Whose = 'mine' | 'ours';
 
 /** One other person's part of a bill you paid. They owe you this much. */
 export interface Share {
@@ -132,8 +137,8 @@ export const EMPTY_LEDGER: Ledger = { accounts: [], buckets: [], assignments: []
 
 /**
  * Everyday accounts and people's tabs follow the budget's rules. Investment
- * accounts do not. One exception is handled in budget.ts, not here: rule 8
- * keeps money others owe you out of "Left to assign" until they pay.
+ * accounts do not. One exception is handled in budget.ts, not here: rules 7
+ * and 8 keep money others owe you out of the plan until they pay.
  */
 export function isInBudget(account: Pick<Account, 'kind'>): boolean {
   return account.kind !== 'investment';

@@ -83,15 +83,15 @@ function MonthSwitcher() {
 
 /** The big number: money in your accounts that has no job yet. */
 function LeftToAssign({ plan }: { plan: MonthBudget }) {
-  // Money others owe you is kept out of this number until they pay (rule 8).
+  // Money others owe you. A split bill's share sits in its bucket as spending until it is paid.
   const owedToYou = plan.owedToYouCents;
+  // What was spent, less what people paid back into buckets this month.
+  const netSpent = plan.spentCents - plan.paidBackCents;
   const left = plan.leftToAssignCents;
   const color = left < 0 ? colors.red : left > 0 ? colors.green : colors.ink;
   const message =
     left < 0
-      ? owedToYou > 0
-        ? `You have set aside ${formatCents(-left)} more than you have. Lower a bucket, or wait until you are paid back.`
-        : `You have set aside ${formatCents(-left)} more than you have. Lower a bucket to fix this.`
+      ? `You have set aside ${formatCents(-left)} more than you have. Lower a bucket to fix this.`
       : left > 0
         ? 'This money has no job yet. Tap a bucket to set some aside.'
         : plan.assignedCents > 0
@@ -112,7 +112,7 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
       ) : null}
       {owedToYou > 0 ? (
         <Text style={type.small}>
-          {formatCents(owedToYou)} that others owe you is not counted here. It comes back when they pay you.
+          Others owe you {formatCents(owedToYou)}. It goes back into its bucket as each one pays you.
         </Text>
       ) : null}
       <View style={styles.totals}>
@@ -122,8 +122,9 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
           <Text style={type.amount}>{formatCents(Math.abs(plan.assignedCents))}</Text>
         </View>
         <View style={styles.total}>
-          <Text style={type.label}>Spent</Text>
-          <Text style={type.amount}>{formatCents(plan.spentCents)}</Text>
+          {/* Below zero means more was paid back this month than was spent. */}
+          <Text style={type.label}>{netSpent < 0 ? 'Paid back' : 'Spent'}</Text>
+          <Text style={type.amount}>{formatCents(Math.abs(netSpent))}</Text>
         </View>
         <View style={styles.total}>
           <Text style={type.label}>Money in</Text>
@@ -136,12 +137,15 @@ function LeftToAssign({ plan }: { plan: MonthBudget }) {
 
 /** One bucket: its name, what is left, and a bar showing how much is used. */
 function BucketRow({ row, previousMonth }: { row: BucketMonth; previousMonth: string }) {
-  const { bucket, carriedCents, assignedCents, spentCents, availableCents } = row;
+  const { bucket, carriedCents, assignedCents, availableCents, owedBackCents } = row;
+  // A split bill counts in full until the others pay. What they paid back this month comes off again.
+  const spentCents = row.spentCents - row.paidBackCents;
   const hadToSpend = carriedCents + assignedCents; // what the bucket had before this month's spending
   const over = availableCents < 0;
-  const untouched = carriedCents === 0 && assignedCents === 0 && spentCents === 0;
+  const untouched = carriedCents === 0 && assignedCents === 0 && row.spentCents === 0 && row.paidBackCents === 0;
 
-  const fraction = hadToSpend > 0 ? spentCents / hadToSpend : spentCents > 0 || over ? 1 : 0;
+  const used = Math.max(spentCents, 0);
+  const fraction = hadToSpend > 0 ? used / hadToSpend : used > 0 || over ? 1 : 0;
   const amountColor = over ? colors.red : availableCents > 0 ? colors.ink : colors.muted;
 
   return (
@@ -161,8 +165,15 @@ function BucketRow({ row, previousMonth }: { row: BucketMonth; previousMonth: st
         <Text style={type.small} numberOfLines={1}>
           {untouched
             ? 'Nothing set aside yet'
-            : `${formatCents(spentCents)} spent of ${formatCents(Math.max(hadToSpend, 0))}`}
+            : spentCents < 0
+              ? `${formatCents(-spentCents)} paid back into this bucket`
+              : `${formatCents(spentCents)} spent of ${formatCents(Math.max(hadToSpend, 0))}`}
         </Text>
+        {owedBackCents > 0 ? (
+          <Text style={type.small} numberOfLines={1}>
+            {formatCents(owedBackCents)} of it is owed back to you
+          </Text>
+        ) : null}
         {carriedCents !== 0 ? (
           <Text style={[type.small, { color: carriedCents < 0 ? colors.red : colors.green }]} numberOfLines={1}>
             {formatSigned(carriedCents)} carried from {previousMonth}

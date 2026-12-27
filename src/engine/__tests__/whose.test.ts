@@ -16,12 +16,12 @@ describe('whoseOf (the label an entry counts under)', () => {
   });
 
   it('uses the chosen label over the account', () => {
-    expect(whoseOf({ ...expense(joint, food, '2026-01-05', 500), whose: 'theirs' }, [mine, joint])).toBe('theirs');
+    expect(whoseOf({ ...expense(joint, food, '2026-01-05', 500), whose: 'mine' }, [mine, joint])).toBe('mine');
     expect(whoseOf({ ...expense(mine, food, '2026-01-05', 500), whose: 'ours' }, [mine, joint])).toBe('ours');
   });
 
   it('has a word for each label', () => {
-    expect([whoseLabel('mine'), whoseLabel('ours'), whoseLabel('theirs')]).toEqual(['Mine', 'Ours', 'Theirs']);
+    expect([whoseLabel('mine'), whoseLabel('ours')]).toEqual(['Mine', 'Ours']);
   });
 });
 
@@ -32,7 +32,9 @@ describe('spendingByWhose (the month’s spending under each label)', () => {
     txns: [
       expense(mine, food, '2026-01-05', 1000),
       expense(joint, food, '2026-01-06', 2000),
-      { ...expense(mine, food, '2026-01-07', 400), whose: 'theirs' },
+      { ...expense(mine, food, '2026-01-07', 400), whose: 'ours' },
+      // All for someone else ("They owe all"): none of it is your own spending.
+      splitExpense(mine, food, '2026-01-07', 3200, [[sam, 3200]]),
       // A split: only your own S$30 share counts.
       splitExpense(mine, food, '2026-01-08', 9000, [[sam, 6000]]),
       // Money moved into investments counts too. It is spent from a bucket.
@@ -45,10 +47,10 @@ describe('spendingByWhose (the month’s spending under each label)', () => {
     ],
   });
 
-  it('adds up what left the buckets under each label', () => {
-    expect(spendingByWhose(l, '2026-01')).toEqual({ mine: 1000 + 3000 + 5000, ours: 2000, theirs: 400 });
-    expect(spendingByWhose(l, '2026-02')).toEqual({ mine: 700, ours: 0, theirs: 0 });
-    expect(spendingByWhose(l, '2026-03')).toEqual({ mine: 0, ours: 0, theirs: 0 });
+  it('adds up your own spending under each label', () => {
+    expect(spendingByWhose(l, '2026-01')).toEqual({ mine: 1000 + 3000 + 5000, ours: 2000 + 400 });
+    expect(spendingByWhose(l, '2026-02')).toEqual({ mine: 700, ours: 0 });
+    expect(spendingByWhose(l, '2026-03')).toEqual({ mine: 0, ours: 0 });
   });
 });
 
@@ -73,6 +75,13 @@ describe('labels and splits in the Activity list', () => {
     expect(byTitle('Dinner').signedCents).toBe(-9000);
   });
 
+  it('says so when the others owe the whole bill, and gives it no label', () => {
+    const medicine = { ...splitExpense(mine, food, '2026-01-14', 3200, [[sam, 3200]]), payee: 'Pharmacy' };
+    const row = activityRows(ledger({ accounts: [mine, sam], buckets: [food], txns: [medicine] }))[0];
+    expect(row.detail).toBe('Food · Sam owes all · My bank');
+    expect(row.whose).toBeNull();
+  });
+
   it('says when a friend paid', () => {
     expect(byTitle('Lunch').detail).toBe('Food · Sam paid');
   });
@@ -85,7 +94,6 @@ describe('labels and splits in the Activity list', () => {
   it('filters by label', () => {
     expect(activityRows(l, '', 'ours').map((row) => row.title)).toEqual(['Market']);
     expect(activityRows(l, '', 'mine').map((row) => row.title).sort()).toEqual(['Dinner', 'Kopi', 'Lunch']);
-    expect(activityRows(l, '', 'theirs')).toEqual([]);
   });
 
   it('gives income and paybacks no label', () => {

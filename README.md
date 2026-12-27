@@ -5,9 +5,8 @@ it into a **bucket** (Groceries, Transport, Fun). Spending draws a bucket down.
 
 It has buckets, accounts, adding entries, and a list of everything that
 happened. On top of that it can split a bill with other people, label
-spending as mine, theirs or ours, fill in an entry from a bank alert, and
-check your entries against a bank or card statement. All data is saved on the
-phone.
+spending as mine or ours, fill in an entry from a bank alert, and check your
+entries against a bank or card statement. All data is saved on the phone.
 
 ## Try it on your phone
 
@@ -57,8 +56,8 @@ Keep real records for the version you can install by itself (not built yet).
 | Screen | What it is for |
 | --- | --- |
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
-| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine, ours or theirs. |
-| **Activity** | Every entry, newest first. One search box covers every account. This month's spending shows as Mine, Ours and Theirs. Tap one to see only those. A green tick marks an entry seen on a statement. |
+| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. |
+| **Activity** | Every entry, newest first. One search box covers every account. This month's own spending shows as Mine and Ours. Tap one to see only those. A green tick marks an entry seen on a statement. |
 | **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. Closed accounts are at the bottom and can be reopened. |
 | **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
 
@@ -70,42 +69,61 @@ Keep real records for the version you can install by itself (not built yet).
 2. Tap **+**, enter the whole bill, pick the account and the bucket.
 3. Under **Split with**, tap each person. The bill is split evenly. Type over a
    grey amount to set that person's share yourself.
-4. Save. Only **your own share** leaves the bucket. Each other share goes on
-   that person's tab, and comes out of **Left to assign** until they pay.
+4. If the whole bill is for them and none of it is yours, tap **They owe
+   all**. Use this for something you paid for another person, such as your
+   partner's medicine.
+5. Save. The **whole bill** leaves the bucket for now. Each other share goes
+   on that person's tab.
 
-Tap a person on **Accounts** to see their tab. Three buttons there cover the
-rest: they paid you back, you paid them back, or they paid for something of
-yours.
+**When someone pays you back,** it is not income. Record it one of two ways:
+
+- On **Accounts**, tap the person, then **[Name] paid me back**. What they
+  owe is filled in. Pick the account the money went into and save.
+- Or on the **+** screen, tap **Income**, then **Tap here to record a
+  payback**.
+
+The money goes back into the bucket the bill came from. If they owe you for
+several bills, the oldest one is paid off first.
 
 An example. You pay S$90 for dinner for three:
 
-| What happens | Bank | Food bucket | Left to assign |
+| What happens | Bank | Eating out bucket | Left to assign |
 | --- | --- | --- | --- |
-| You pay the bill | down S$90 | down S$30 | down S$60 |
-| One friend pays you S$30 | up S$30 | no change | up S$30 |
-| The other pays you S$30 | up S$30 | no change | up S$30 |
+| You pay the bill | down S$90 | down S$90 | no change |
+| One friend pays you S$30 | up S$30 | up S$30 | no change |
+| The other pays you S$30 | up S$30 | up S$30 | no change |
+
+At the end the bucket is down by S$30, your own share.
 
 Good to know:
 
-- Money others owe you is **not in your plan until they pay**. So you can
-  never give a job to money that is not in your accounts yet. Plan shows how
-  much is out, and Accounts lists it as "Owed to you". It still counts in
-  your net worth.
-- If every dollar already has a job, paying for friends puts Left to assign
-  **below zero** until they pay. Lower a bucket, or wait.
+- Until they pay, the bucket carries the others' shares. Plan shows a line
+  under the bucket: "S$60.00 of it is owed back to you". Accounts lists the
+  total as "Owed to you". It still counts in your net worth.
+- A big bill can put a bucket **below zero** until the others pay.
 - Money **you** owe a person works like a card. It counts against your plan
   straight away, so paying them back changes nothing in the plan.
+- Money you hand someone with no bill (a transfer to them) has no bucket. It
+  comes out of Left to assign until they pay it back.
+- If a bucket was removed before a payback arrives, the money still goes to
+  it. It shows again on Plan with a button to send it to Left to assign.
 - A tab always starts at zero. There is no way yet to enter an old debt.
 
-### Mine, theirs, ours
+### Mine or ours
 
-Each spending entry has a label. If you do not pick one, a joint account
-means **ours** and any other account means **mine**. The label never changes
-a bucket or a balance. On a split bill, only your own share is counted.
+Each spending entry has a label: **Mine** is just for you, **Ours** is
+shared, like the household. If you do not pick one, a joint account means
+ours and any other account means mine. The label never changes a bucket or a
+balance. On a split bill, only your own share is counted.
+
+There used to be a third label, Theirs. It was removed. For something you
+paid for another person, split the bill and tap **They owe all**. A gift you
+do not want paid back is simply Mine.
 
 ### Entries from bank alerts
 
-On **More**, tap **Read a bank alert**. Paste the text of a payment alert. The
+On the **+** screen, tap **Fill in from a bank alert**. (It is also under
+**More**.) Paste the text of a payment alert. The
 app reads the amount, the shop, the date and the card, and opens the Add
 screen with them filled in. **You** check it and save it. Nothing is saved
 before that. The text is not sent anywhere and not kept.
@@ -170,12 +188,13 @@ Good to know:
    net worth, but it is not money to spend. Money you move **into** one is
    paid from a bucket, like spending. Money you move back **out** lands in
    Left to assign.
-7. **On a split bill, only your own share is spent from the bucket.** Each
-   other person's share goes on their tab.
-8. **Money others owe you is not in the plan until they pay.** While a tab is
-   above zero, that amount is taken out of Left to assign. It comes back when
-   they pay you. Money you owe a person works like a card: it already counts
-   against the plan.
+7. **A split bill leaves the bucket in full at first.** Each other person's
+   share goes on their tab. When a person pays you back, that money goes back
+   into the bucket it came from, oldest bill first. Left to assign does not
+   move.
+8. **Other money with a person.** Money you simply hand someone, with no
+   bill, comes out of Left to assign until they pay it back. Money you owe a
+   person works like a card: it already counts against the plan.
 
 A **joint account** counts in full, so the app matches the real bank balance.
 
@@ -229,9 +248,12 @@ Every file starts with a short note saying what it does and why.
   empty columns for "paid in another currency". No screen uses them yet.
 - **A person's tab is stored like an account.** So paybacks reuse the
   transfer rules that were already tested, and the books check covers tabs.
-- **Money owed to you is worked out, never stored.** Each time, the app looks
-  at where every tab stood at the end of each month. So editing an old split
-  bill fixes every month after it, with no step to re-run.
+- **Which bucket a payback goes to is worked out, never stored.** Each time,
+  the app walks through every bill and payback in date order. So editing an
+  old split bill fixes everything after it, with no step to re-run.
+- **A removed label gets a safe home.** The Theirs label was taken out. An
+  old entry that had it now reads Mine. Nothing else about it changes, and it
+  is never turned into a debt.
 - **Reading never saves.** An alert or a statement line only fills in the Add
   screen. A guess about money becomes a fact only when you tap Save.
 - **A statement tick remembers the line's date.** That is how one entry can
@@ -243,7 +265,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 247 automatic checks of the rules and the storage
+npm test            # 255 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 

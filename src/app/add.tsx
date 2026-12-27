@@ -8,8 +8,8 @@
  *   and a person (a payback).
  *
  * An expense can also be SPLIT with other people. You pay the whole bill,
- * only your own share is charged to the bucket, and each other person's
- * share goes on their tab. That part is out of Left to assign until they pay.
+ * the whole bill is charged to the bucket at first, and each other person's
+ * share goes on their tab. A share goes back into the bucket when it is paid.
  *
  * Opened with no id, it adds a new entry. Opened with an id (by tapping an
  * entry in Activity), it edits or deletes that entry.
@@ -29,6 +29,7 @@ import {
   Button, Chip, ChipRow, ConfirmButton, Label, Notice, Page, Scroll, TopBar, useBusy, useKeyboardOpen,
 } from '@/components/ui';
 import { usualBucketId } from '@/engine/alerts';
+import { accountBalances } from '@/engine/budget';
 import { addDays, dayLabel, isValidDate } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
 import { centsToInput, formatCents, HOME_CURRENCY, parseCents } from '@/engine/money';
@@ -106,22 +107,34 @@ export default function AddScreen() {
   const [pickedAccountId, setAccountId] = useState<string | null>(
     existing?.accountId ?? givenAccountId ?? usualAccountId(ledger)
   );
-  const [startAccountId] = useState(pickedAccountId);
+  // The account listed first in each row of chips, so a selected one is never hidden off-screen.
+  const [leadAccountId, setLeadAccountId] = useState(pickedAccountId);
   const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? givenToAccountId);
+  const [leadToAccountId, setLeadToAccountId] = useState(toAccountId);
   const [payee, setPayee] = useState(existing?.payee ?? givenPayee);
   const [date, setDate] = useState(existing?.date ?? givenDate ?? today);
   // The "whose" label. Null means not chosen: the account then decides.
   const [whosePicked, setWhosePicked] = useState<Whose | null>(existing?.whose ?? null);
   // The people this bill is split with, and any amount typed for each.
   const [splitIds, setSplitIds] = useState<string[]>(existing?.shares.map((s) => s.personId) ?? []);
-  const [shareTexts, setShareTexts] = useState<Record<string, string>>(() => {
-    if (!existing || existing.shares.length === 0) return {};
-    // If the saved split was an even one, leave the boxes empty. Then changing
-    // the bill's amount keeps the split even, as it was when it was made.
-    const even = splitBill(existing.amountCents, existing.shares.map((s) => ({ personId: s.personId, customCents: null })));
-    const wasEven = even?.shares.every((s, i) => s.cents === existing.shares[i]?.cents) ?? false;
-    return wasEven ? {} : Object.fromEntries(existing.shares.map((s) => [s.personId, centsToInput(s.cents)]));
+  // How a saved split is shown again. If it was an even split, or "they owe
+  // all", the boxes stay empty. Then changing the bill's amount keeps the
+  // split the same kind, as it was when it was made.
+  const [savedSplit] = useState(() => {
+    const typed = (texts: Record<string, string>, oweAll: boolean) => ({ texts, oweAll });
+    if (!existing || existing.shares.length === 0) return typed({}, false);
+    const nobodyTyped = existing.shares.map((s) => ({ personId: s.personId, customCents: null }));
+    const sameAsSaved = (result: ReturnType<typeof splitBill>) =>
+      result !== null &&
+      result.shares.length === existing.shares.length &&
+      result.shares.every((s, i) => s.personId === existing.shares[i].personId && s.cents === existing.shares[i].cents);
+    if (sameAsSaved(splitBill(existing.amountCents, nobodyTyped))) return typed({}, false);
+    if (sameAsSaved(splitBill(existing.amountCents, nobodyTyped, true))) return typed({}, true);
+    return typed(Object.fromEntries(existing.shares.map((s) => [s.personId, centsToInput(s.cents)])), false);
   });
+  const [shareTexts, setShareTexts] = useState<Record<string, string>>(savedSplit.texts);
+  // "They owe all": the others owe the whole bill, and none of it is your own spending.
+  const [theyOweAll, setTheyOweAll] = useState(savedSplit.oweAll);
   const [problem, setProblem] = useState<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
   const { busy, run } = useBusy();
@@ -141,11 +154,11 @@ export default function AddScreen() {
   const fromPool =
     kind === 'expense' ? accounts.filter(isInBudget) : kind === 'income' ? accounts.filter((a) => !isPerson(a)) : accounts;
   // Whatever was selected when the screen opened is listed first.
-  const fromChoices = firstOf(fromPool, startAccountId);
+  const fromChoices = firstOf(fromPool, leadAccountId);
   // If the picked account is not on offer for this kind of entry, nothing is selected.
   // (Example: an investment account was picked, then the entry was switched to Expense.)
   const accountId = fromChoices.some((a) => a.id === pickedAccountId) ? pickedAccountId : null;
-  const toChoices = firstOf(accounts.filter((a) => a.id !== accountId), existing?.toAccountId ?? givenToAccountId);
+  const toChoices = firstOf(accounts.filter((a) => a.id !== accountId), leadToAccountId);
 
   const from = accounts.find((a) => a.id === accountId);
   const to = accounts.find((a) => a.id === toAccountId);
@@ -167,12 +180,35 @@ export default function AddScreen() {
     customCents: (shareTexts[p.id] ?? '') === '' ? null : parseCents(shareTexts[p.id]),
   }));
   const sharesAreNumbers = typedShares.every((p) => (shareTexts[p.personId] ?? '') === '' || p.customCents !== null);
-  const split = splitPeople.length > 0 && sharesAreNumbers ? splitBill(amountCents, typedShares) : null;
+  const split = splitPeople.length > 0 && sharesAreNumbers ? splitBill(amountCents, typedShares, theyOweAll) : null;
 
   const whoseShown = whosePicked ?? whoseOf({ whose: null, accountId: accountId ?? '' }, ledger.accounts);
 
   function togglePerson(personId: string) {
     setSplitIds((ids) => (ids.includes(personId) ? ids.filter((id) => id !== personId) : [...ids, personId]));
+    setProblem(null);
+  }
+
+  /**
+   * Someone paying you back is not income. It is a transfer from that person.
+   * This sets one up: from the person who owes you the most, into the account
+   * already picked, with what they owe filled in.
+   */
+  function startPayback() {
+    const balances = accountBalances(ledger);
+    const owesMost = [...people].sort((a, b) => (balances.get(b.id) ?? 0) - (balances.get(a.id) ?? 0))[0];
+    if (!owesMost) return;
+    // A payback lands in a bank account or in cash, not on a card. If the
+    // account picked is one of those, keep it. Otherwise offer the first one.
+    const holdsMoney = (a: { kind: string }) => a.kind === 'bank' || a.kind === 'cash';
+    const into = from && holdsMoney(from) ? from.id : (accounts.find((a) => !a.archived && holdsMoney(a))?.id ?? null);
+    const owed = balances.get(owesMost.id) ?? 0;
+    setKind('transfer');
+    setAccountId(owesMost.id);
+    setLeadAccountId(owesMost.id);
+    setToAccountId(into);
+    setLeadToAccountId(into);
+    if (amountText === '' && owed > 0) setAmountText(centsToInput(owed));
     setProblem(null);
   }
 
@@ -184,7 +220,7 @@ export default function AddScreen() {
     let shares: Txn['shares'] = [];
     if (splitPeople.length > 0) {
       if (!sharesAreNumbers) return setProblem('Enter each person’s share as a number, such as 12 or 12.50.');
-      const result = splitBill(cents, typedShares);
+      const result = splitBill(cents, typedShares, theyOweAll);
       if (!result) return setProblem('The shares add up to more than the bill.');
       shares = result.shares;
     }
@@ -238,24 +274,14 @@ export default function AddScreen() {
     kind !== 'transfer' || !from || !to
       ? null
       : isPerson(from) && !isPerson(to)
-        ? `${from.name} is paying you back. It goes into ${to.name}. What ${from.name} owed you returns to Left to assign.`
+        ? `${from.name} is paying you back. It goes into ${to.name}, and back into the bucket the bill came from.`
         : !isPerson(from) && isPerson(to)
           ? `You are paying ${to.name}. It comes out of ${from.name}.`
           : null;
 
   return (
     <Page bottomInset>
-      <TopBar
-        title={existing ? 'Edit entry' : 'Add'}
-        onClose={() => router.back()}
-        right={
-          existing ? null : (
-            <Pressable onPress={() => router.replace('/alert')} hitSlop={12} accessibilityLabel="Read a bank alert">
-              <Ionicons name="clipboard-outline" size={22} color={colors.ink} />
-            </Pressable>
-          )
-        }
-      />
+      <TopBar title={existing ? 'Edit entry' : 'Add'} onClose={() => router.back()} />
 
       <Scroll style={styles.content}>
         {cameFrom === 'alert' || cameFrom === 'statement' ? (
@@ -285,6 +311,20 @@ export default function AddScreen() {
           {amountText === '' ? '0' : amountText}
         </Text>
 
+        {/* A link with words on it, in the middle of the screen. It used to be an
+            icon in the top corner, where Expo Go's own round tools button covers it. */}
+        {existing || cameFrom === 'alert' ? null : (
+          <Pressable
+            onPress={() => router.replace('/alert')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Read a bank alert"
+            style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
+            <Ionicons name="clipboard-outline" size={16} color={colors.green} />
+            <Text style={styles.alertLinkText}>Fill in from a bank alert</Text>
+          </Pressable>
+        )}
+
         {accounts.length === 0 ? (
           <Notice>
             Add an account first, on the Accounts tab. An entry needs to know which account the money moved in.
@@ -311,6 +351,14 @@ export default function AddScreen() {
             <Text style={[type.small, styles.hint]}>
               {from?.name} paid for this, so you owe {from?.name} this amount. Enter only your own share.
             </Text>
+          ) : null}
+          {kind === 'income' && people.length > 0 ? (
+            <Pressable onPress={startPayback} accessibilityRole="button" style={({ pressed }) => pressed && { opacity: 0.6 }}>
+              <Text style={[type.small, styles.hint]}>
+                Is someone paying you back? That is not income.{' '}
+                <Text style={styles.linkText}>Tap here to record a payback.</Text>
+              </Text>
+            </Pressable>
           ) : null}
         </View>
 
@@ -393,6 +441,9 @@ export default function AddScreen() {
                 />
               ))}
             </ChipRow>
+            <Text style={[type.small, styles.hint]}>
+              Mine is just for you. Ours is shared, like the household. It is only a label.
+            </Text>
           </View>
         ) : null}
 
@@ -442,11 +493,23 @@ export default function AddScreen() {
                     </View>
                   );
                 })}
+                <View style={styles.oweAll}>
+                  <Chip
+                    label="They owe all"
+                    selected={theyOweAll}
+                    onPress={() => {
+                      setTheyOweAll((on) => !on);
+                      setProblem(null);
+                    }}
+                  />
+                </View>
                 {split ? (
                   <Text style={type.small}>
-                    Your own share is {formatCents(split.mineCents)}. Only that is spent from the bucket. The
-                    rest leaves Left to assign until you are paid back. A grey amount is an even share. Type over
-                    it to set that person’s share yourself.
+                    {split.mineCents === 0
+                      ? 'None of this is your own spending.'
+                      : `Your own share is ${formatCents(split.mineCents)}.`}{' '}
+                    The whole bill leaves the bucket for now. Each share goes back into it when that person pays
+                    you. A grey amount is worked out for you. Type over it to set that share yourself.
                   </Text>
                 ) : (
                   <Text style={[type.small, { color: colors.red }]}>
@@ -494,6 +557,13 @@ const styles = StyleSheet.create({
   },
   amountSymbol: { fontFamily: font.semibold, fontSize: 24, color: colors.muted },
   hint: { paddingTop: space.sm },
+  linkText: { fontFamily: font.semibold, color: colors.green },
+  alertLink: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    alignSelf: 'center', paddingVertical: 4, marginBottom: space.sm,
+  },
+  alertLinkText: { fontFamily: font.semibold, fontSize: 14, color: colors.green },
+  oweAll: { flexDirection: 'row' },
   splitBox: {
     marginTop: space.sm, padding: space.md, gap: space.sm,
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card,

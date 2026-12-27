@@ -33,25 +33,24 @@ describe('example data', () => {
 describe('example data: the new features', () => {
   const ledger = exampleLedger(newId, '2026-12-26');
 
-  it('has a split bill: only your half leaves the bucket, and Sam owes the other half', () => {
+  it('has a split bill: the whole S$48 leaves the bucket, and Sam owes half of it back', () => {
     const fun = computeBudget(ledger, '2026-12').buckets.find((r) => r.bucket.name === 'Fun')!;
-    expect(fun.spentCents).toBe(2400);
+    expect(fun.spentCents).toBe(4800);
+    expect(fun.owedBackCents).toBe(2400);
     const sam = ledger.accounts.find((a) => a.name === 'Sam')!;
     expect(sam.kind).toBe('person');
     expect(accountBalances(ledger).get(sam.id)).toBe(2400);
   });
 
-  it('keeps the S$24 Sam owes out of Left to assign, and still starts with money to assign', () => {
+  it('leaves Left to assign alone: the split bill is the same to the plan as one with no split', () => {
     const plan = computeBudget(ledger, '2026-12');
     expect(plan.owedToYouCents).toBe(2400);
-    expect(plan.leftToAssignCents).toBeGreaterThan(0);
-    // Take the split away and Left to assign is S$24 higher: the same bill, all of it your own.
-    const noSplit = { ...ledger, txns: ledger.txns.map((t) => (t.payee === 'Movie night' ? { ...t, shares: [], amountCents: 2400 } : t)) };
-    expect(computeBudget(noSplit, '2026-12').leftToAssignCents).toBe(plan.leftToAssignCents + 2400);
+    const noSplit = { ...ledger, txns: ledger.txns.map((t) => (t.payee === 'Movie night' ? { ...t, shares: [] } : t)) };
+    expect(computeBudget(noSplit, '2026-12').leftToAssignCents).toBe(plan.leftToAssignCents);
   });
 
-  it('has an entry labelled "theirs"', () => {
-    expect(ledger.txns.find((t) => t.payee === 'Pharmacy')?.whose).toBe('theirs');
+  it('has an entry labelled "ours" by hand', () => {
+    expect(ledger.txns.find((t) => t.payee === 'Pharmacy')?.whose).toBe('ours');
   });
 });
 

@@ -4,7 +4,7 @@
  * Every entry, newest first, grouped by day. The search box covers every
  * account, investment accounts included. Tap an entry to change or delete it.
  *
- * Under the search box: this month's spending as Mine, Ours and Theirs.
+ * Under the search box: this month's own spending as Mine and Ours.
  * Tap one to see only those entries. Tap it again to see everything.
  */
 

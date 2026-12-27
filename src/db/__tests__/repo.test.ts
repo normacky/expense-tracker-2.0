@@ -203,6 +203,38 @@ describe('deleting', () => {
   });
 });
 
+describe('upgrading data saved before the "theirs" label was removed (step 3)', () => {
+  it('turns an old "theirs" entry into "mine" and changes nothing else about it', async () => {
+    const db = openTestDb();
+    await migrate(db, 2); // the tables as they were while "theirs" existed
+    await db.execAsync(`
+      INSERT INTO accounts (id, name, kind, joint, opening_cents, opening_date, sort_order, archived, person)
+        VALUES ('a1', 'Main Bank', 'bank', 0, 500000, '2026-01-01', 1, 0, 0),
+               ('p1', 'Sam', 'cash', 0, 0, '2000-01-01', 2, 0, 1);
+      INSERT INTO buckets (id, name, emoji, sort_order, archived) VALUES ('b1', 'Health', '💊', 1, 0);
+      INSERT INTO assignments (bucket_id, month, cents) VALUES ('b1', '2026-01', 10000);
+      INSERT INTO transactions (id, type, date, amount_cents, account_id, to_account_id, bucket_id, payee, note, created_at, whose)
+        VALUES ('t1', 'expense', '2026-01-05', 3200, 'a1', NULL, 'b1', 'Pharmacy', '', '2026-01-05T00:30:00.000Z', 'theirs'),
+               ('t2', 'expense', '2026-01-06', 500, 'a1', NULL, 'b1', 'Plasters', '', '2026-01-06T00:30:00.000Z', 'ours'),
+               ('t3', 'expense', '2026-01-07', 700, 'a1', NULL, 'b1', 'Vitamins', '', '2026-01-07T00:30:00.000Z', NULL);
+    `);
+
+    await migrate(db); // what happens when the new app opens the old data
+
+    const ledger = await loadLedger(db);
+    const byId = (id: string) => ledger.txns.find((t) => t.id === id)!;
+    expect(byId('t1').whose).toBe('mine');
+    expect(byId('t2').whose).toBe('ours');
+    expect(byId('t3').whose).toBeNull();
+    // The old entry is still a plain expense. It was not turned into a debt.
+    expect(byId('t1')).toMatchObject({ type: 'expense', amountCents: 3200, accountId: 'a1', bucketId: 'b1', shares: [] });
+    expect(computeBudget(ledger, '2026-01')).toMatchObject({ spentCents: 3200 + 500 + 700, owedToYouCents: 0 });
+    expect(booksGapCents(ledger)).toBe(0);
+    const stored = await db.getAllAsync<{ whose: string | null }>("SELECT whose FROM transactions WHERE whose = 'theirs'", []);
+    expect(stored).toEqual([]);
+  });
+});
+
 describe('database and budget rules together', () => {
   it('what comes back from the database still balances', async () => {
     const db = await freshDb();
@@ -320,7 +352,7 @@ describe('people, splits, labels and statement ticks', () => {
     await expect(deleteAccount(db, sam.id)).rejects.toThrow();
   });
 
-  it('refuses a label that is not mine, theirs or ours', async () => {
+  it('refuses a label that is not one the storage knows', async () => {
     const db = await dbWithPeople();
     await expect(saveTxn(db, { ...coffee, whose: 'everyone' as never })).rejects.toThrow();
   });
@@ -349,7 +381,7 @@ describe('people, splits, labels and statement ticks', () => {
     await saveTxn(db, dinner);
     const ledger = await loadLedger(db);
     expect(booksGapCents(ledger)).toBe(0);
-    // Only your S$50 share left the bucket.
-    expect(computeBudget(ledger, '2026-01').buckets[0].spentCents).toBe(5000);
+    // The whole S$120 left the bucket. S$70 of it is owed back by Sam and Jo.
+    expect(computeBudget(ledger, '2026-01').buckets[0]).toMatchObject({ spentCents: 12000, owedBackCents: 7000 });
   });
 });

@@ -21,7 +21,7 @@ export interface ActivityRow {
   emoji: string;
   /** Minus for money out, plus for money in, zero-sign for transfers. */
   signedCents: number;
-  /** Mine, theirs or ours. Only set on entries that spend from a bucket. */
+  /** Mine or ours. Only set on entries that are your own spending from a bucket. */
   whose: Whose | null;
   /** Extra words the search box should find: people in a split, and the label. */
   searchWords: string;
@@ -52,7 +52,11 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
       detail: [
         bucket?.name,
         // On a split bill, your share comes before the account, so a narrow screen never cuts it off.
-        owedByOthers > 0 ? `your share ${formatCents(txn.amountCents - owedByOthers)}` : null,
+        owedByOthers >= txn.amountCents
+          ? `${people.join(' and ')} ${people.length === 1 ? 'owes' : 'owe'} all`
+          : owedByOthers > 0
+            ? `your share ${formatCents(txn.amountCents - owedByOthers)}`
+            : null,
         // A friend paid and you owe them your share.
         isPerson(account) ? `${accountName} paid` : accountName,
       ]

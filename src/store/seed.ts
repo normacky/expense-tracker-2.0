@@ -111,10 +111,10 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     spend(ago(4), bank, 'Transport', 4000, 'MRT and bus top-up'),
     spend(ago(3), cash, 'Eating out', 980, 'Kopi and toast'),
     spend(ago(2), card, 'Eating out', 4250, 'Ramen'),
-    // Labelled "theirs": bought for your partner.
-    { ...spend(ago(1), card, 'Health', 3200, 'Pharmacy'), whose: 'theirs' },
-    // A split bill: you paid S$48 for two. Sam owes you half, so only S$24 leaves the Fun bucket.
-    // The other S$24 is out of Left to assign until Sam pays.
+    // Labelled "ours" by hand: bought for the household, on your own card.
+    { ...spend(ago(1), card, 'Health', 3200, 'Pharmacy'), whose: 'ours' },
+    // A split bill: you paid S$48 for two. The whole S$48 leaves the Fun bucket for now.
+    // Sam owes you half. That S$24 goes back into Fun when Sam pays.
     { ...spend(ago(1), card, 'Fun', 4800, 'Movie night'), shares: [{ personId: sam.id, cents: 2400 }] },
     spend(ago(0), card, 'Groceries', 5615, 'Sheng Siong'),
   ];

@@ -81,10 +81,10 @@ export default function AssignScreen() {
 
   const typedCents = parseCents(text === '' ? '0' : text) ?? 0;
   // What the screen would show if you saved right now.
-  const availableAfter = row.carriedCents + typedCents - row.spentCents;
+  const availableAfter = row.carriedCents + typedCents - row.spentCents + row.paidBackCents;
   const leftAfter = plan.leftToAssignCents + row.assignedCents - typedCents;
   // The amount that brings the bucket back to exactly zero.
-  const toCover = row.spentCents - row.carriedCents;
+  const toCover = row.spentCents - row.paidBackCents - row.carriedCents;
 
   async function save() {
     const refusal = await assign(bucketId, month, typedCents);
@@ -132,6 +132,13 @@ export default function AssignScreen() {
           />
           <Line label="Set aside this month" value={formatSigned(typedCents)} />
           <Line label="Spent this month" value={formatCents(-row.spentCents)} />
+          {/* A split bill counts in full above. These two lines show the others' part of it. */}
+          {row.paidBackCents > 0 ? (
+            <Line label="Paid back by others" value={formatSigned(row.paidBackCents)} color={colors.green} />
+          ) : null}
+          {row.owedBackCents > 0 ? (
+            <Text style={type.small}>{formatCents(row.owedBackCents)} of the spending is still owed back to you.</Text>
+          ) : null}
           <View style={styles.rule} />
           <Line
             label="Left to spend"
