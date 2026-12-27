@@ -17,7 +17,7 @@
 
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -43,7 +43,11 @@ export default function StatementScreen() {
   const { ledger, today, tickOnStatement } = useStore();
   const accounts = ledger.accounts.filter((a) => !a.archived && !isPerson(a));
 
-  const [accountId, setAccountId] = useState<string | null>(accounts[0]?.id ?? null);
+  // An account's own page opens this screen with that account already chosen.
+  // Anything in a link is untrusted, so it is only used if it names an open account.
+  const asked = useLocalSearchParams<{ accountId?: string | string[] }>().accountId;
+  const askedAccount = typeof asked === 'string' ? accounts.find((a) => a.id === asked) : undefined;
+  const [accountId, setAccountId] = useState<string | null>(askedAccount?.id ?? accounts[0]?.id ?? null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawText, setRawText] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -140,7 +144,7 @@ export default function StatementScreen() {
         ) : (
           <View>
             <Label>Which account is the statement for?</Label>
-            <ChipRow>
+            <ChipRow selectedIndex={accounts.findIndex((a) => a.id === accountId)}>
               {accounts.map((a) => (
                 <Chip key={a.id} label={a.name} selected={a.id === accountId} onPress={() => setAccountId(a.id)} />
               ))}

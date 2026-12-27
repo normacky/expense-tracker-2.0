@@ -107,6 +107,10 @@ export default function AccountsScreen() {
         ) : null}
 
         <Button kind="quiet" label="Add an account" onPress={() => router.push('/account/new')} />
+        {/* The statement check compares an account with the bank's own list. It used to be under More only. */}
+        {everyday.length + investments.length > 0 ? (
+          <Button kind="quiet" label="Check a statement" onPress={() => router.push('/statement')} />
+        ) : null}
 
         <Group title="People · split bills and paybacks" accounts={people} balances={balances} />
         <Button

@@ -74,7 +74,9 @@ export function exampleLedger(newId: () => string, today: string): Ledger {
     id: newId(), toAccountId: null, bucketId: null, payee: '', note: '',
     foreignCurrency: null, foreignCents: null, whose: null, shares: [], statementDate: null,
     // Each example entry gets its own second, so entries on one day keep a steady order.
-    createdAt: `${fields.date}T08:00:${String(order++ % 60).padStart(2, '0')}.000Z`,
+    // Stamped a day early on purpose. Entries are listed newest first, and this
+    // makes sure an entry you add yourself on the same day always counts as newer.
+    createdAt: `${addDays(fields.date, -1)}T00:00:${String(order++ % 60).padStart(2, '0')}.000Z`,
     ...fields,
   });
   const spend = (date: string, from: Account, name: string, amountCents: number, payee: string) =>

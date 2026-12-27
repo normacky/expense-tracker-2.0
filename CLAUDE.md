@@ -79,6 +79,25 @@ The owner is a **coding beginner** and uses this project to learn.
 - **The React Compiler is off** (`app.json`). It cached "today" inside screens
   that stayed open. Do not turn it back on without re-testing that.
 
+## The Add screen must fit on one phone screen
+
+A tall Android phone (1080 x 2520 pixels) shows about 411 x 872 points of app.
+On 27 Dec 2026 he thought split bills had been removed, because **Split with**
+sat hidden behind the number pad with nothing to show the screen scrolled.
+
+- The number pad closes once an amount is in and the form is touched, or on
+  **Done**. With it closed, everything down to **Whose spending** and **Save**
+  must be in view with no scrolling. Check at 411 x 872 and at 360 x 760 after
+  any change to `add.tsx`.
+- **Nothing may move under a finger.** The line under the amount has a fixed
+  height for that reason. Closing the pad must not shift the buttons.
+- **Split with comes before Whose spending.** Splitting changes money. The
+  label does not.
+- A row of buttons (`ChipRow`) takes `selectedIndex` and slides the selected
+  one into view. Pass it wherever one button in the row is selected.
+- Past places (`pastPayees` in `payees.ts`) are read from the entries, never
+  stored. A tapped place only sets the bucket if none is picked yet.
+
 ## Smaller things worth knowing
 
 - **No regex lookbehind** (`(?<=` or `(?<!`). Phones run the code on an engine

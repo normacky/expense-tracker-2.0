@@ -45,10 +45,11 @@ export function NumberPad({ onKey }: { onKey: (key: PadKey) => void }) {
 }
 
 const styles = StyleSheet.create({
-  pad: { gap: space.sm },
+  // Kept a little short, so more of the form shows above the pad.
+  pad: { gap: 6 },
   row: { flexDirection: 'row', gap: space.sm },
   key: {
-    flex: 1, height: 50, borderRadius: radius.md, backgroundColor: colors.card,
+    flex: 1, height: 46, borderRadius: radius.md, backgroundColor: colors.card,
     borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center',
   },
   keyPressed: { backgroundColor: colors.tile },

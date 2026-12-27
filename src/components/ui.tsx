@@ -7,7 +7,7 @@
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
@@ -214,15 +214,60 @@ export function Chip({
   );
 }
 
-/** One row of chips that scrolls sideways when there are many. */
-export function ChipRow({ children }: { children: ReactNode }) {
+/**
+ * One row of chips that scrolls sideways when there are many.
+ *
+ * Pass `selectedIndex` (the place of the selected chip, counting from 0) and
+ * the row slides by itself so that chip is never cut off at an edge.
+ */
+export function ChipRow({ children, selectedIndex = -1 }: { children: ReactNode; selectedIndex?: number }) {
+  // ComponentRef means: the thing a ScrollView hands back when you ask to hold on to it.
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Where each chip sits in the row, how wide the row is on screen, and how far it has been slid.
+  const spots = useRef<{ x: number; width: number }[]>([]);
+  const view = useRef({ width: 0, offset: 0 });
+  const EDGE = 16; // a little air between the chip and the edge
+
+  const reveal = useCallback(() => {
+    const spot = spots.current[selectedIndex];
+    const { width, offset } = view.current;
+    if (!spot || width === 0) return;
+    if (spot.x < offset) {
+      scroller.current?.scrollTo({ x: Math.max(spot.x - EDGE, 0), animated: true });
+    } else if (spot.x + spot.width > offset + width) {
+      scroller.current?.scrollTo({ x: spot.x + spot.width - width + EDGE, animated: true });
+    }
+  }, [selectedIndex]);
+
+  // Runs when another chip becomes the selected one.
+  useEffect(reveal, [reveal]);
+
   return (
     <ScrollView
+      ref={scroller}
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={32}
+      onScroll={(event) => {
+        view.current.offset = event.nativeEvent.contentOffset.x;
+      }}
+      onLayout={(event) => {
+        view.current.width = event.nativeEvent.layout.width;
+        reveal();
+      }}
       contentContainerStyle={styles.chipRow}>
-      {children}
+      {Children.toArray(children).map((child, index) => (
+        <View
+          key={index}
+          onLayout={(event) => {
+            const { x, width } = event.nativeEvent.layout;
+            spots.current[index] = { x, width };
+            if (index === selectedIndex) reveal();
+          }}>
+          {child}
+        </View>
+      ))}
     </ScrollView>
   );
 }

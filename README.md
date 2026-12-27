@@ -56,9 +56,9 @@ Keep real records for the version you can install by itself (not built yet).
 | Screen | What it is for |
 | --- | --- |
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
-| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. |
+| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
 | **Activity** | Every entry, newest first. One search box covers every account. This month's own spending shows as Mine and Ours. Tap one to see only those. A green tick marks an entry seen on a statement. |
-| **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. Closed accounts are at the bottom and can be reopened. |
+| **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. **Check a statement** is here too. Closed accounts are at the bottom and can be reopened. |
 | **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
 
 ## The four newer features
@@ -146,7 +146,9 @@ What works where:
 
 ### Check a statement
 
-On **More**, tap **Check a statement**.
+Tap **Check a statement** on **Accounts** or on **More**. Or open an
+account and tap **Check a statement for this account**, which picks the
+account for you.
 
 1. Pick the account the statement is for.
 2. Choose the statement file. It must be a **CSV** file. Most banks offer
@@ -241,7 +243,15 @@ Every file starts with a short note saying what it does and why.
 - **Saving the same entry twice leaves one entry.** Each entry gets its id
   before it is saved, so a double tap cannot create a duplicate.
 - **The app has its own number pad.** It is the same on every phone and makes
-  adding an expense fast.
+  adding an expense fast. It steps aside once the amount is in: tap **Done**,
+  or touch any other part of the form. That way account, bucket, place, split
+  and label all fit on one screen. Tap the amount to bring the pad back.
+- **Places are remembered without being stored twice.** The buttons under
+  **Where?** are read from your past entries each time (`payees.ts`). The ones
+  used most come first, the list narrows as you type, and tapping one also
+  picks the bucket you used there last time, unless you already picked one.
+- **A selected button is never cut off.** A row of buttons slides by itself so
+  the selected one is fully in view.
 - **Deleting asks twice, in place.** The button changes to "Tap again to
   delete". No pop-up.
 - **Room for another currency is already in the storage.** Each entry has two
@@ -265,7 +275,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 255 automatic checks of the rules and the storage
+npm test            # 263 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 

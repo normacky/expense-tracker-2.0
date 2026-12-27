@@ -279,6 +279,15 @@ export default function AccountScreen() {
         {problem ? <Notice tone="bad">{problem}</Notice> : null}
         <Button label="Save" onPress={() => run(save)} disabled={busy} />
 
+        {/* Compare this account with the bank's own list. It also sits under More and on Accounts. */}
+        {existing && !existing.archived ? (
+          <Button
+            kind="quiet"
+            label="Check a statement for this account"
+            onPress={() => router.push({ pathname: '/statement', params: { accountId: existing.id } })}
+          />
+        ) : null}
+
         {existing?.archived ? (
           <View style={styles.remove}>
             <Notice>

@@ -16,6 +16,12 @@
  *
  * A new entry can arrive partly filled in: from a bank alert, from a line on
  * a statement, or from a person's page. Nothing is saved until Save is tapped.
+ *
+ * HOW IT FITS ON ONE SCREEN. The number pad is open while you type the
+ * amount. It covers the lower half of the form, so it steps aside as soon as
+ * you tap Done or touch any other part of the form. Then account, bucket,
+ * place, Split with and the label are all in view with no scrolling. Tap the
+ * amount to bring the pad back.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -33,6 +39,7 @@ import { accountBalances } from '@/engine/budget';
 import { addDays, dayLabel, isValidDate } from '@/engine/dates';
 import { pressKey } from '@/engine/keypad';
 import { centsToInput, formatCents, HOME_CURRENCY, parseCents } from '@/engine/money';
+import { pastPayees, type PastPayee } from '@/engine/payees';
 import { transferNeedsBucket } from '@/engine/rules';
 import { splitBill } from '@/engine/split';
 import { isInBudget, isPerson, type Ledger, type Txn, type TxnType, type Whose } from '@/engine/types';
@@ -136,6 +143,10 @@ export default function AddScreen() {
   // "They owe all": the others owe the whole bill, and none of it is your own spending.
   const [theyOweAll, setTheyOweAll] = useState(savedSplit.oweAll);
   const [problem, setProblem] = useState<string | null>(null);
+  // The number pad. It is open while you type the amount, and steps aside once
+  // you move on to the rest, so the whole form fits on the screen. Tap the
+  // amount to bring it back. An entry that opens with an amount starts closed.
+  const [padOpen, setPadOpen] = useState(!existing && !givenCents);
   const keyboardOpen = useKeyboardOpen();
   const { busy, run } = useBusy();
 
@@ -184,6 +195,16 @@ export default function AddScreen() {
 
   const whoseShown = whosePicked ?? whoseOf({ whose: null, accountId: accountId ?? '' }, ledger.accounts);
 
+  // Places typed on earlier entries, offered as buttons so they need not be typed again.
+  const places = kind === 'transfer' ? [] : pastPayees(ledger, kind, payee, 8);
+
+  function pickPlace(place: PastPayee) {
+    setPayee(place.name);
+    // The bucket used there last time, but only if no bucket is chosen yet.
+    if (kind === 'expense' && bucketId === null && place.bucketId) setBucketId(place.bucketId);
+    setProblem(null);
+  }
+
   function togglePerson(personId: string) {
     setSplitIds((ids) => (ids.includes(personId) ? ids.filter((id) => id !== personId) : [...ids, personId]));
     setProblem(null);
@@ -214,7 +235,10 @@ export default function AddScreen() {
 
   async function save() {
     const cents = parseCents(amountText);
-    if (cents === null || cents === 0) return setProblem('Enter an amount above zero.');
+    if (cents === null || cents === 0) {
+      setPadOpen(true); // bring the number pad back, since the amount is what is missing
+      return setProblem('Enter an amount above zero.');
+    }
     if (!accountId) return setProblem('Choose an account.');
 
     let shares: Txn['shares'] = [];
@@ -306,25 +330,48 @@ export default function AddScreen() {
           ))}
         </View>
 
-        <Text style={styles.amount} adjustsFontSizeToFit numberOfLines={1}>
-          <Text style={styles.amountSymbol}>{HOME_CURRENCY.symbol}</Text>
-          {amountText === '' ? '0' : amountText}
-        </Text>
+        {/* Tapping the amount brings the number pad back. */}
+        <Pressable
+          onPress={() => setPadOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Change the amount">
+          <Text style={styles.amount} adjustsFontSizeToFit numberOfLines={1}>
+            <Text style={styles.amountSymbol}>{HOME_CURRENCY.symbol}</Text>
+            {amountText === '' ? '0' : amountText}
+          </Text>
+        </Pressable>
 
-        {/* A link with words on it, in the middle of the screen. It used to be an
-            icon in the top corner, where Expo Go's own round tools button covers it. */}
-        {existing || cameFrom === 'alert' ? null : (
-          <Pressable
-            onPress={() => router.replace('/alert')}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Read a bank alert"
-            style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
-            <Ionicons name="clipboard-outline" size={16} color={colors.green} />
-            <Text style={styles.alertLinkText}>Fill in from a bank alert</Text>
-          </Pressable>
-        )}
+        {/* One line under the amount. The line is always there, even when it is
+            empty, so nothing below it jumps under your finger when it changes.
+            - Before anything is typed: the link to fill the entry in from a bank
+              alert. (It used to be an icon in the top corner, where Expo Go's own
+              round tools button covers it.)
+            - With the number pad put away: how to get it back. */}
+        <View style={styles.underAmount}>
+          {!existing && cameFrom !== 'alert' && amountText === '' ? (
+            <Pressable
+              onPress={() => router.replace('/alert')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Read a bank alert"
+              style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
+              <Ionicons name="clipboard-outline" size={16} color={colors.green} />
+              <Text style={styles.alertLinkText}>Fill in from a bank alert</Text>
+            </Pressable>
+          ) : padOpen ? null : (
+            <Text style={styles.amountHint}>Tap the amount to change it</Text>
+          )}
+        </View>
 
+        {/* Everything below the amount. A touch anywhere in here means you have
+            moved on from typing the amount, so the number pad steps aside.
+            (Returning false lets the touch carry on to whatever was touched.) */}
+        <View
+          style={styles.form}
+          onStartShouldSetResponderCapture={() => {
+            if (amountText !== '') setPadOpen(false);
+            return false;
+          }}>
         {accounts.length === 0 ? (
           <Notice>
             Add an account first, on the Accounts tab. An entry needs to know which account the money moved in.
@@ -333,7 +380,7 @@ export default function AddScreen() {
 
         <View>
           <Label>{kind === 'income' ? 'Into' : kind === 'transfer' ? 'From' : 'Paid from'}</Label>
-          <ChipRow>
+          <ChipRow selectedIndex={fromChoices.findIndex((a) => a.id === accountId)}>
             {fromChoices.map((account) => (
               <Chip
                 key={account.id}
@@ -365,7 +412,7 @@ export default function AddScreen() {
         {kind === 'transfer' ? (
           <View>
             <Label>To</Label>
-            <ChipRow>
+            <ChipRow selectedIndex={toChoices.findIndex((a) => a.id === toAccountId)}>
               {toChoices.map((account) => (
                 <Chip
                   key={account.id}
@@ -383,7 +430,7 @@ export default function AddScreen() {
         {needsBucket ? (
           <View>
             <Label>{kind === 'transfer' ? 'Paid from bucket' : 'Bucket'}</Label>
-            <ChipRow>
+            <ChipRow selectedIndex={bucketChoices.findIndex((b) => b.id === bucketId)}>
               {bucketChoices.map((bucket) => (
                 <Chip
                   key={bucket.id}
@@ -428,23 +475,13 @@ export default function AddScreen() {
           </View>
         </View>
 
-        {needsBucket ? (
-          <View>
-            <Label>Whose spending</Label>
-            <ChipRow>
-              {WHOSE_CHOICES.map((choice) => (
-                <Chip
-                  key={choice.value}
-                  label={choice.label}
-                  selected={whoseShown === choice.value}
-                  onPress={() => setWhosePicked(choice.value)}
-                />
-              ))}
-            </ChipRow>
-            <Text style={[type.small, styles.hint]}>
-              Mine is just for you. Ours is shared, like the household. It is only a label.
-            </Text>
-          </View>
+        {/* Places typed before. Tap one and it is filled in, with the bucket used there last time. */}
+        {places.length > 0 ? (
+          <ChipRow>
+            {places.map((place) => (
+              <Chip key={place.name} label={place.name} selected={false} onPress={() => pickPlace(place)} />
+            ))}
+          </ChipRow>
         ) : null}
 
         {canSplit ? (
@@ -523,6 +560,25 @@ export default function AddScreen() {
           </View>
         ) : null}
 
+        {needsBucket ? (
+          <View>
+            <Label>Whose spending</Label>
+            <ChipRow>
+              {WHOSE_CHOICES.map((choice) => (
+                <Chip
+                  key={choice.value}
+                  label={choice.label}
+                  selected={whoseShown === choice.value}
+                  onPress={() => setWhosePicked(choice.value)}
+                />
+              ))}
+            </ChipRow>
+            <Text style={[type.small, styles.hint]}>
+              Mine is just for you. Ours is shared. It is only a label.
+            </Text>
+          </View>
+        ) : null}
+
         {existing?.statementDate ? (
           <Text style={type.small}>
             ✓ Seen on a statement. Changing the amount, the date or the account takes the tick off.
@@ -534,11 +590,26 @@ export default function AddScreen() {
         {existing ? (
           <ConfirmButton label="Delete this entry" confirmLabel="Tap again to delete" onConfirm={() => run(remove)} />
         ) : null}
+        </View>
       </Scroll>
 
       {/* The pad steps aside while the phone keyboard is up, so the two never fight for space. */}
       <View style={styles.bottom}>
-        {keyboardOpen ? null : <NumberPad onKey={(key) => setAmountText((text) => pressKey(text, key))} />}
+        {padOpen && !keyboardOpen ? (
+          <>
+            {/* The number pad covers the lower half of the form. "Done" puts it away. */}
+            <Pressable
+              onPress={() => setPadOpen(false)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Hide the number pad"
+              style={({ pressed }) => [styles.padDone, pressed && { opacity: 0.6 }]}>
+              <Text style={styles.padDoneText}>Done</Text>
+              <Ionicons name="chevron-down" size={16} color={colors.green} />
+            </Pressable>
+            <NumberPad onKey={(key) => setAmountText((text) => pressKey(text, key))} />
+          </>
+        ) : null}
         <Button label={existing ? 'Save changes' : 'Save'} onPress={() => run(save)} disabled={busy} />
       </View>
     </Page>
@@ -553,14 +624,19 @@ const styles = StyleSheet.create({
   segmentText: { fontFamily: font.semibold, fontSize: 14, color: colors.muted },
   amount: {
     fontFamily: font.bold, fontSize: 48, color: colors.ink, textAlign: 'center',
-    fontVariant: ['tabular-nums'], paddingVertical: space.sm,
+    fontVariant: ['tabular-nums'], paddingVertical: space.xs,
   },
   amountSymbol: { fontFamily: font.semibold, fontSize: 24, color: colors.muted },
+  amountHint: { fontFamily: font.regular, fontSize: 12, color: colors.muted, textAlign: 'center' },
+  // A fixed height, and pulled up a little so it sits close under the amount.
+  underAmount: { height: 22, alignItems: 'center', justifyContent: 'center', marginTop: -space.md },
+  // The form keeps the same spacing between its parts as the rest of the screen.
+  form: { gap: space.lg },
   hint: { paddingTop: space.sm },
   linkText: { fontFamily: font.semibold, color: colors.green },
   alertLink: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    alignSelf: 'center', paddingVertical: 4, marginBottom: space.sm,
+    alignSelf: 'center',
   },
   alertLinkText: { fontFamily: font.semibold, fontSize: 14, color: colors.green },
   oweAll: { flexDirection: 'row' },
@@ -587,4 +663,6 @@ const styles = StyleSheet.create({
   },
   dateText: { fontFamily: font.medium, fontSize: 14, color: colors.ink, minWidth: 72, textAlign: 'center' },
   bottom: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm },
+  padDone: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end' },
+  padDoneText: { fontFamily: font.semibold, fontSize: 14, color: colors.green },
 });
