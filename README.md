@@ -152,15 +152,16 @@ account and tap **Check a statement for this account**, which picks the
 account for you.
 
 1. Pick the account the statement is for.
-2. Choose the statement file. It must be a **CSV** file. Most banks offer
-   that under "Download" or "Export".
+2. Choose the statement file: a **CSV** file or a **PDF**. Most banks offer
+   both under "Download", "Export" or "e-Statements".
 3. If the file does not settle it, the app asks one or two short questions:
    which way a date such as 03/04/2026 reads, and whether a plus amount is
    money out or money in.
 4. You get three lists: lines **matched** to an entry, lines **not in the
    app** (tap one to add it), and entries **only in the app** (tap one to
    look).
-5. Type the statement's closing balance to compare it with the app's.
+5. Type the statement's closing balance to compare it with the app's. With a
+   PDF the app reads that balance itself, so there is nothing to type.
 6. Tap **Tick the matched entries** to mark them. A ticked entry can never
    stand in for a different line on a later statement.
 
@@ -168,9 +169,42 @@ Good to know:
 
 - A line matches an entry with the same amount, to the cent, dated within 8
   days. Every match is one to one.
-- **PDF, Excel and photos are not read yet.** Only CSV.
 - Missing lines are added one at a time, because each needs a bucket.
 - The file is read on the phone. It is not sent anywhere and not kept.
+
+#### PDF statements
+
+A CSV file is a plain list, so every line in it is read. A PDF is a picture
+of a page made of loose pieces of text. The app has to rebuild the table
+from where each piece sits, and a line could be missed without any sign. So
+a PDF gets one more check:
+
+- **The lines are added up and compared with the balances printed on the
+  statement.** If they match to the cent, the app says **No line is
+  missing**. If not, it says how far off they are and tells you to check
+  with care. If the PDF prints no balances, it says it could not check.
+- **One PDF with several accounts.** Banks often put all your accounts in one
+  PDF. The app says how many it found and asks which one this is. It never
+  mixes the lines of two accounts.
+- **Dates with no year.** Most statements write "05 DEC". The app takes the
+  year from the period the statement says it covers. If none is printed, it
+  takes the most recent 5 December.
+- **Money in or money out.** On a card statement the balances often prove
+  which way a plain amount runs. Then the app does not ask.
+
+What a PDF cannot be:
+
+- **Locked with a password.** The app says so and stops.
+- **A scan.** A scanned statement is a photo of the pages, with no text in
+  it. The app says so and stops.
+
+If your bank offers both, **CSV is the safer file**. A PDF is for when CSV
+is not on offer.
+
+PDFs are read by PDF.js, the reader Mozilla makes for Firefox. A copy of it
+is kept in `vendor/pdfjs`. It runs on the phone, inside a small hidden web
+view. `vendor/pdfjs/README.md` says where it comes from and how it is kept
+safe.
 
 ### Paying in another currency
 
@@ -252,12 +286,16 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. |
+| `src/pdf` | The small pieces around the PDF reader: `extract-text.ts` asks it for a PDF's text, `from-web-view.ts` checks what comes back, and the made-up sample PDFs for the tests. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
 | `src/store` | **The link** between screens and storage. Screens read data from here and send changes here. |
 | `src/app` | **The screens.** Each file is one screen. The folder layout is the app's navigation. |
-| `src/components` | Pieces shared by many screens: buttons, cards, the number pad. |
+| `src/components` | Pieces shared by many screens: buttons, cards, the number pad. `pdf-reader.tsx` is the hidden PDF reader. |
 | `src/theme` | Colours, text styles and spacing, each defined once. |
+
+One folder sits outside `src/`: `vendor/pdfjs` holds PDF.js, the PDF reader,
+copied in unchanged.
 
 Every file starts with a short note saying what it does and why.
 
@@ -316,7 +354,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 288 automatic checks of the rules and the storage
+npm test            # 353 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -327,8 +365,8 @@ neither side. It runs in the tests on 200 random sets of data, split bills
 and paybacks included, at the end of several months each. The app also shows
 it live under **More**.
 
-The sample bank alerts and statements in the tests are made up. No real
-statement, account number or bank message is in this repo.
+The sample bank alerts and statements in the tests are made up, the sample
+PDFs too. No real statement, account number or bank message is in this repo.
 
 ## Not built yet
 
@@ -344,5 +382,6 @@ statement, account number or bank message is in this repo.
 - An app you can install without Expo Go
 - A card that starts in credit, or a bank account that starts overdrawn
 - The app reading bank alerts by itself (Android only, needs the installed app)
-- Statements as PDF, Excel or a photo
+- Statements as Excel or a photo
+- PDF statements that are locked with a password, or scanned
 - A starting amount on a person's tab, for a debt from before you used the app

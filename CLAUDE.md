@@ -58,6 +58,45 @@ basis in order to accommodate overseas spending."
 - A transfer is always in S$. `tidyTxn` clears the pair on a transfer.
 - No table change was needed. The two columns were in step 1 of `MIGRATIONS`.
 
+## PDF statements (added 27 Dec 2026)
+
+The owner agreed to PDFs in the statement check on 27 Dec 2026.
+
+- **Two kinds of file, one path for money.** `pdfToRows` in
+  `engine/pdf-table.ts` turns a PDF's text into the same rows a CSV has. From
+  there on it is `readStatement` and `matchStatement`, unchanged.
+- **A PDF can be silently incomplete. A CSV cannot.** So every PDF goes
+  through `linesAddUp`: the lines must equal the change in the balances the
+  statement prints, with a tolerance of ZERO. No balances printed means
+  `'no-balances'`, never `'adds-up'`. The screen always shows the verdict.
+- **Never mix two accounts.** One PDF often holds several. A balance brought
+  forward that differs from where the last lines left off starts a new
+  account. `pdfToRows` returns one account at a time and says how many there
+  are. The screen asks which.
+- **Infer only what the file proves.** `provenPlusMeans` skips the "money in
+  or out?" question only when the lines add up one way and not the other. The
+  year of "05 DEC" comes from the period the statement prints (`periodEnd`),
+  else from today. An amount in another currency ("JPY 3,200.00") is text.
+- **PDF.js is a copy in `vendor/pdfjs`, version 3.11.174.** Do not swap it
+  for the npm package: newer versions do not bundle, and the package pulls in
+  a native add-on. `vendor/pdfjs/README.md` has the reasons and the file
+  fingerprints. **`isEvalSupported: false` in `src/pdf/extract-text.ts` must
+  stay.** It closes a known hole in that version.
+- **PDF.js only runs inside `components/pdf-reader.tsx`**, an Expo DOM
+  component (`'use dom'`): a hidden web view. Only plain data crosses in and
+  out. What comes back is checked by `checkPages` before use. The reader
+  never draws a page and never fetches anything.
+- `metro.config.js` tells the bundler that six computer-only tools PDF.js
+  names are empty. Without that the app does not build at all.
+- The tests open real PDF files (`src/pdf/__tests__/fixtures`), made by
+  three different programs. **All made up.** A new layout that fails needs a
+  new made-up sample that copies its shape, never the real file.
+- **Not checked on a real phone** when this was written. The web view page
+  was run by itself in a desktop browser, in its built form and in the form
+  Expo Go loads. If PDFs fail on a phone, look at the hidden web view first:
+  its size (`styles.hidden` in `statement.tsx`) and the 90 second wait.
+- Not built: PDFs locked with a password, and scanned PDFs (those need OCR).
+
 ## Rules that protect the money (non-negotiable)
 
 - **Whole cents everywhere.** Read typed amounts with `parseCents` (it works
