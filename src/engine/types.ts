@@ -98,9 +98,11 @@ export interface Txn {
   payee: string;
   note: string;
   /**
-   * Room for "paid in another currency" (a later feature): the foreign
-   * currency code, such as "JPY", and the amount in that currency's cents.
-   * amountCents above is always the home-currency amount.
+   * Paid in another currency (see currency.ts): the currency's code, such as
+   * "JPY", and the amount in that currency's smallest unit (cents for US
+   * dollars, whole yen for yen). Both are empty for an ordinary entry.
+   * amountCents above is always the home-currency amount. The budget only
+   * ever uses that one.
    */
   foreignCurrency: string | null;
   foreignCents: number | null;

@@ -56,7 +56,7 @@ Keep real records for the version you can install by itself (not built yet).
 | Screen | What it is for |
 | --- | --- |
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
-| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
+| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. It can be in another currency, for spending abroad. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
 | **Activity** | Every entry, newest first. One search box covers every account. This month's own spending shows as Mine and Ours. Tap one to see only those. A green tick marks an entry seen on a statement. |
 | **Accounts** | Each account with its balance, and your net worth on top. People you split bills with are listed with what they owe you or you owe them. **Check a statement** is here too. Closed accounts are at the bottom and can be reopened. |
 | **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
@@ -139,7 +139,8 @@ What works where:
   `buckets://add?amount=12.50&payee=Kopi%20Place`. Apple's Shortcuts app (when
   you tap a card in Apple Wallet) or an Android automation app could use that.
   This also needs the app installed by itself, so it is **not tested yet**.
-- An alert in another currency is not converted. You type the S$ amount.
+- An alert in another currency opens **+** on that currency. You type the S$
+  cost or a rate there, or the app offers the rate of your last entry in it.
 - A shop you have entered before starts on the bucket you used last time.
 - Name an account with the last four digits of its card, such as "Visa 1234",
   and an alert for that card picks the account for you.
@@ -171,6 +172,37 @@ Good to know:
 - Missing lines are added one at a time, because each needs a bucket.
 - The file is read on the phone. It is not sent anywhere and not kept.
 
+### Paying in another currency
+
+For spending abroad. Each expense or income can be in its own currency.
+
+1. On **+**, tap the small **S$** button beside the amount and pick a
+   currency, such as **JPY**. The ones you used last come first.
+2. Type what you paid there, such as 3200.
+3. Say what it cost in S$. Either box will do:
+   - **Cost in S$**: what your bank or card charged. This is the exact one.
+   - **S$1 = how many JPY**: a rate, such as 112.4. Handy for cash you
+     changed at a known rate.
+4. Next time you use that currency, the app works the S$ cost out from the
+   rate of your last entry in it. The number shows in grey. Type over it to
+   change it.
+
+What to know:
+
+- **Only the S$ amount counts in your budget.** The other amount is kept
+  beside it, so you can see "JPY 3,200" in Activity and search for "jpy" or
+  "yen".
+- **The app never guesses in secret.** With no S$ cost and no rate, Save is
+  refused and says why.
+- **When the card statement arrives, fix the S$ cost.** Open the entry and
+  type what the bank really charged. If you change the amount paid instead,
+  the S$ cost follows at the same rate.
+- **There is no live exchange rate.** The app does not go online for one.
+- A split of a bill abroad is shared out in S$.
+- A transfer is always in S$. Accounts are all kept in S$.
+- Yen, won and dong have no cents, so the dot key does nothing for them.
+- A bank alert in another currency opens **+** on that currency.
+
 ## The money rules, in plain words
 
 1. **Money that reaches an everyday account lands in "Left to assign".**
@@ -198,6 +230,9 @@ Good to know:
    bill, comes out of Left to assign until they pay it back. Money you owe a
    person works like a card: it already counts against the plan.
 
+9. **An entry in another currency counts by its S$ cost.** The amount in
+   the other currency is only kept for you to read. No sum uses it.
+
 A **joint account** counts in full, so the app matches the real bank balance.
 
 Three smaller rules keep the numbers honest:
@@ -217,7 +252,7 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `split.ts` splits a bill. `whose.ts` is the labels. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
 | `src/store` | **The link** between screens and storage. Screens read data from here and send changes here. |
 | `src/app` | **The screens.** Each file is one screen. The folder layout is the app's navigation. |
@@ -254,8 +289,14 @@ Every file starts with a short note saying what it does and why.
   the selected one is fully in view.
 - **Deleting asks twice, in place.** The button changes to "Tap again to
   delete". No pop-up.
-- **Room for another currency is already in the storage.** Each entry has two
-  empty columns for "paid in another currency". No screen uses them yet.
+- **Another currency is two extra facts on an entry, not a second set of
+  books.** The entry keeps the currency code and the amount paid in it. The
+  S$ amount stays the one every sum uses, so nothing about the budget rules
+  had to change. The rate is never stored. It is worked out from the two
+  amounts when it is shown.
+- **Turning one currency into another uses whole numbers only.** A rate is
+  kept as "this many S$ cents for this many units", never as a decimal, and
+  the sum is done with numbers that cannot overflow (`currency.ts`).
 - **A person's tab is stored like an account.** So paybacks reuse the
   transfer rules that were already tested, and the books check covers tabs.
 - **Which bucket a payback goes to is worked out, never stored.** Each time,
@@ -275,7 +316,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 263 automatic checks of the rules and the storage
+npm test            # 288 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -291,7 +332,9 @@ statement, account number or bank message is in this repo.
 
 ## Not built yet
 
-- Paying in another currency
+- A live exchange rate (you type the S$ cost or a rate)
+- Accounts held in another currency, and transfers in one
+- Currencies with three digits after the dot, such as the Kuwaiti dinar
 - Live prices for investments, and net worth over time
 - Reading receipt photos
 - Backup, or using the same data on two devices

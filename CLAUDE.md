@@ -37,6 +37,27 @@ The owner is a **coding beginner** and uses this project to learn.
   2026). A bill that is all for someone else is a split with "They owe all".
   Old Theirs entries read Mine and are never turned into a debt.
 
+## Other currencies (added 27 Dec 2026)
+
+The owner's words: "Currency cannot be tweaked in ynab on a per-transaction
+basis in order to accommodate overseas spending."
+
+- `amountCents` is ALWAYS the home (S$) amount. Every sum uses it and nothing
+  else. `foreignCurrency` and `foreignCents` are an optional pair kept beside
+  it. `foreignCents` is in the currency's smallest unit (whole yen for JPY).
+- **The S$ cost is never guessed in secret.** It comes from the S$ cost typed,
+  or a rate typed, or the rate of the last entry in that currency, and it is
+  shown before Save. With none of these, Save is refused.
+- **Convert with `convertToHome` only.** It uses BigInt, so large amounts stay
+  exact. Never multiply by a decimal rate.
+- **The rate is not stored.** It is the two amounts of an entry.
+- **The app does not fetch exchange rates.** The owner has not been asked
+  about using an outside rate service. Do not add one without his yes.
+- Only currencies with 0 or 2 digits after the dot are in `CURRENCIES`.
+  Adding one with 3 needs the number pad, `parseMinor` and the tests changed.
+- A transfer is always in S$. `tidyTxn` clears the pair on a transfer.
+- No table change was needed. The two columns were in step 1 of `MIGRATIONS`.
+
 ## Rules that protect the money (non-negotiable)
 
 - **Whole cents everywhere.** Read typed amounts with `parseCents` (it works

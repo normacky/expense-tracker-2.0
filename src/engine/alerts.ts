@@ -24,6 +24,9 @@ export interface AlertReading {
   cents: number | null;
   /** The amount as written when the alert is in another currency, such as "USD 12.50". */
   foreignText: string | null;
+  /** The same thing in two parts, for filling in the Add screen: "USD" and "12.50". */
+  foreignCode: string | null;
+  foreignNumber: string | null;
   /** The shop or person named in the alert. Empty when none was found. */
   payee: string;
   /** The day the alert names. Null when it names none. */
@@ -153,6 +156,8 @@ export function readAlert(input: string, today: string): AlertReading | null {
     direction,
     cents: home ? home.cents : null,
     foreignText: first.code === HOME_CURRENCY.code ? null : `${first.code} ${first.number}`,
+    foreignCode: first.code === HOME_CURRENCY.code ? null : first.code,
+    foreignNumber: first.code === HOME_CURRENCY.code ? null : first.number.replace(/,/g, ''),
     payee: findPayee(clean, direction),
     date,
     last4: findLast4(clean),

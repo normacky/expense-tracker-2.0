@@ -161,6 +161,34 @@ describe('the database refuses bad data by itself', () => {
   });
 });
 
+describe('an entry paid in another currency', () => {
+  it('comes back with both amounts, and changing the S$ cost keeps the other amount', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    const ramen: Txn = { ...coffee, id: 'txn-yen', payee: 'Ramen bar', amountCents: 2848, foreignCurrency: 'JPY', foreignCents: 3200 };
+    await saveTxn(db, ramen);
+    expect((await loadLedger(db)).txns[0]).toEqual(ramen);
+    // The card statement shows a different S$ cost. Only that changes.
+    await saveTxn(db, { ...ramen, amountCents: 2910 });
+    const saved = (await loadLedger(db)).txns;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ amountCents: 2910, foreignCurrency: 'JPY', foreignCents: 3200 });
+    // Back to a plain S$ entry: both extra fields empty again.
+    await saveTxn(db, { ...ramen, foreignCurrency: null, foreignCents: null });
+    expect((await loadLedger(db)).txns[0]).toMatchObject({ foreignCurrency: null, foreignCents: null });
+  });
+
+  it('the database refuses a currency with no amount, and an amount with no currency', async () => {
+    const db = await freshDb();
+    await saveAccount(db, bank);
+    await saveBucket(db, food);
+    await expect(saveTxn(db, { ...coffee, foreignCurrency: 'JPY', foreignCents: null })).rejects.toThrow();
+    await expect(saveTxn(db, { ...coffee, foreignCurrency: null, foreignCents: 3200 })).rejects.toThrow();
+    expect((await loadLedger(db)).txns).toHaveLength(0);
+  });
+});
+
 describe('deleting', () => {
   it('removes one transaction', async () => {
     const db = await freshDb();

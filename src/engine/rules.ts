@@ -6,6 +6,7 @@
  * is wrong. The screens show that sentence as it is.
  */
 
+import { currencyOf } from './currency';
 import { dateLabel, isValidDate } from './dates';
 import { MAX_CENTS } from './money';
 import { accountBalances, accountHasHistory } from './budget';
@@ -28,8 +29,12 @@ export function tidyTxn(txn: Txn, ledger: Ledger): Txn {
     txn.type === 'expense' || (txn.type === 'transfer' && transferNeedsBucket(from, to));
   // Only a bill you paid yourself can be split. If a friend paid, just enter your own share.
   const keepsShares = txn.type === 'expense' && !isPerson(from);
+  // Paying in another currency is for spending and income. A transfer moves home money between accounts.
+  const keepsForeign = txn.type !== 'transfer' && txn.foreignCurrency !== null && txn.foreignCents !== null;
   return {
     ...txn,
+    foreignCurrency: keepsForeign ? txn.foreignCurrency : null,
+    foreignCents: keepsForeign ? txn.foreignCents : null,
     payee: txn.payee.trim(),
     note: txn.note.trim(),
     toAccountId: txn.type === 'transfer' ? txn.toAccountId : null,
@@ -59,6 +64,20 @@ export function checkTxn(txn: Txn, ledger: Ledger): string | null {
   if (!Number.isInteger(txn.amountCents) || txn.amountCents <= 0) return 'Enter an amount above zero.';
   if (txn.amountCents > MAX_CENTS) return 'That amount is too large.';
   if (!isValidDate(txn.date)) return 'That date is not valid.';
+
+  // Paid in another currency: the code and the amount come together, the
+  // currency is one the app knows, and the amount is whole and above zero.
+  // (amountCents above is always the home amount. That is the one the budget uses.)
+  if ((txn.foreignCurrency === null) !== (txn.foreignCents === null)) {
+    return 'An amount in another currency needs both the currency and the amount.';
+  }
+  if (txn.foreignCurrency !== null && txn.foreignCents !== null) {
+    if (!currencyOf(txn.foreignCurrency)) return 'The app does not know that currency.';
+    if (!Number.isInteger(txn.foreignCents) || txn.foreignCents <= 0) {
+      return `Enter the ${txn.foreignCurrency} amount above zero.`;
+    }
+    if (txn.foreignCents > MAX_CENTS) return 'That amount is too large.';
+  }
 
   const from = ledger.accounts.find((a) => a.id === txn.accountId);
   if (!from) return 'Choose an account.';

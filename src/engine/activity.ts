@@ -7,6 +7,7 @@
  */
 
 import { budgetEffect } from './budget';
+import { currencyOf, formatForeign } from './currency';
 import { centsToInput, formatCents } from './money';
 import { isPerson, sharesTotal, type Ledger, type Txn, type Whose } from './types';
 import { whoseLabel, whoseOf } from './whose';
@@ -42,7 +43,15 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
   const spends = budgetEffect(txn, new Map(ledger.accounts.map((a) => [a.id, a]))).kind === 'spend';
   const whose = spends ? whoseOf(txn, ledger.accounts) : null;
   const people = txn.shares.map((share) => ledger.accounts.find((a) => a.id === share.personId)?.name ?? '');
-  const searchWords = [whose ? whoseLabel(whose) : '', people.length > 0 ? 'split' : '', ...people].join(' ');
+  // An entry paid in another currency shows that amount too, and the search box finds it by code or name.
+  const foreign = txn.foreignCurrency && txn.foreignCents ? formatForeign(txn.foreignCents, txn.foreignCurrency) : null;
+  const searchWords = [
+    whose ? whoseLabel(whose) : '',
+    people.length > 0 ? 'split' : '',
+    ...people,
+    foreign ?? '',
+    currencyOf(txn.foreignCurrency)?.name ?? '',
+  ].join(' ');
 
   if (txn.type === 'expense') {
     const owedByOthers = sharesTotal(txn);
@@ -51,6 +60,7 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
       title: txn.payee || bucket?.name || 'Expense',
       detail: [
         bucket?.name,
+        foreign,
         // On a split bill, your share comes before the account, so a narrow screen never cuts it off.
         owedByOthers >= txn.amountCents
           ? `${people.join(' and ')} ${people.length === 1 ? 'owes' : 'owe'} all`
@@ -72,7 +82,7 @@ function describe(txn: Txn, ledger: Ledger): ActivityRow {
     return {
       txn,
       title: txn.payee || 'Income',
-      detail: accountName,
+      detail: foreign ? `${foreign} · ${accountName}` : accountName,
       emoji: '💰',
       signedCents: txn.amountCents,
       whose,

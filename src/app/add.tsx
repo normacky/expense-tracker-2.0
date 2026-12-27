@@ -36,8 +36,12 @@ import {
 } from '@/components/ui';
 import { usualBucketId } from '@/engine/alerts';
 import { accountBalances } from '@/engine/budget';
+import {
+  convertToHome, currencyChoices, currencyOf, lastRate, minorToInput, parseMinor, rateFromText, rateLabel, rateNumber,
+  type Rate,
+} from '@/engine/currency';
 import { addDays, dayLabel, isValidDate } from '@/engine/dates';
-import { pressKey } from '@/engine/keypad';
+import { pressKey, type PadKey } from '@/engine/keypad';
 import { centsToInput, formatCents, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { pastPayees, type PastPayee } from '@/engine/payees';
 import { transferNeedsBucket } from '@/engine/rules';
@@ -59,7 +63,12 @@ const TYPES: { value: TxnType; label: string }[] = [
  * anything here, so each value is checked before use. (A link that repeats a
  * name, "?amount=1&amount=2", arrives as a list. A list is ignored.)
  */
-type Params = Partial<Record<'id' | 'type' | 'amount' | 'payee' | 'date' | 'accountId' | 'toAccountId' | 'from', unknown>>;
+type Params = Partial<
+  Record<
+    'id' | 'type' | 'amount' | 'payee' | 'date' | 'accountId' | 'toAccountId' | 'from' | 'currency' | 'foreignAmount',
+    unknown
+  >
+>;
 
 /** Keeps a value only if it is plain text. */
 const asText = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
@@ -98,14 +107,42 @@ export default function AddScreen() {
   const givenDate = askedDate && isValidDate(askedDate) && askedDate <= today ? askedDate : null;
   const givenAccountId = openAccount(asText(params.accountId));
   const givenToAccountId = openAccount(asText(params.toAccountId));
+  // Another currency only counts if the app knows it AND its amount reads as a number.
+  const askedCurrency = currencyOf(asText(params.currency));
+  const givenForeignMinor = askedCurrency ? parseMinor(asText(params.foreignAmount) ?? '', askedCurrency.decimals) : null;
+  const givenCurrency = askedCurrency && givenForeignMinor ? askedCurrency : undefined;
 
   // A new entry gets its id once, here. If Save is tapped twice, both taps
   // carry the same id, so the second tap updates the row instead of adding one.
   const [txnId] = useState(() => existing?.id ?? newId());
   const [kind, setKind] = useState<TxnType>(existing?.type ?? givenType ?? 'expense');
-  const [amountText, setAmountText] = useState(
-    existing ? centsToInput(existing.amountCents) : givenCents ? centsToInput(givenCents) : ''
-  );
+  // PAID IN ANOTHER CURRENCY. Null means the home currency (S$).
+  // An entry abroad has two amounts: what was paid there (the big number on
+  // this screen) and what it cost in S$ (a box under it). Only the S$ amount
+  // counts in the budget.
+  const startCurrency = existing ? currencyOf(existing.foreignCurrency) : givenCurrency;
+  const [currencyCode, setCurrencyCode] = useState<string | null>(startCurrency?.code ?? null);
+  // The row of currencies to pick from. It only shows after a tap on the currency button.
+  const [choosingCurrency, setChoosingCurrency] = useState(false);
+  // The big amount, in the entry's own currency.
+  const [amountText, setAmountText] = useState(() => {
+    if (existing) {
+      return startCurrency && existing.foreignCents
+        ? minorToInput(existing.foreignCents, startCurrency.decimals)
+        : centsToInput(existing.amountCents);
+    }
+    if (givenCurrency && givenForeignMinor) return minorToInput(givenForeignMinor, givenCurrency.decimals);
+    return givenCents ? centsToInput(givenCents) : '';
+  });
+  // What it cost in S$, as typed. And a rate, as typed. Typing in one empties the other.
+  const [homeText, setHomeText] = useState(() => {
+    if (existing) return startCurrency ? centsToInput(existing.amountCents) : '';
+    return givenCurrency && givenCents ? centsToInput(givenCents) : '';
+  });
+  const [rateText, setRateText] = useState('');
+  // The rate to keep using when the big amount is changed after an S$ cost was
+  // typed. Without it, the old S$ cost would stay beside a new amount.
+  const [keptRate, setKeptRate] = useState<Rate | null>(null);
   // For a shop you have been to before, start on the bucket you used last time.
   const [bucketId, setBucketId] = useState<string | null>(
     () => existing?.bucketId ?? (givenPayee ? usualBucketId(ledger, givenPayee) : null)
@@ -146,7 +183,7 @@ export default function AddScreen() {
   // The number pad. It is open while you type the amount, and steps aside once
   // you move on to the rest, so the whole form fits on the screen. Tap the
   // amount to bring it back. An entry that opens with an amount starts closed.
-  const [padOpen, setPadOpen] = useState(!existing && !givenCents);
+  const [padOpen, setPadOpen] = useState(!existing && !givenCents && !givenCurrency);
   const keyboardOpen = useKeyboardOpen();
   const { busy, run } = useBusy();
 
@@ -184,7 +221,64 @@ export default function AddScreen() {
   // Only a bill you paid yourself can be split.
   const canSplit = kind === 'expense' && !!from && !isPerson(from);
   const splitPeople = canSplit ? people.filter((p) => splitIds.includes(p.id)) : [];
-  const amountCents = parseCents(amountText) ?? 0;
+
+  // ---- The amount, and what it comes to in S$ ----
+  // A transfer only moves home money between accounts, so it has no other currency.
+  const currency = kind === 'transfer' ? undefined : currencyOf(currencyCode);
+  const decimals = currency?.decimals ?? 2;
+  // The big number, in whole units of its own currency (cents for S$, whole yen for yen).
+  const typedMinor = parseMinor(amountText, decimals);
+  // For another currency, the S$ cost comes from the first of these that is there:
+  // 1. the S$ cost you typed, 2. a rate you typed, 3. the rate this entry had
+  // before you changed its amount, 4. the rate of your last entry in that currency.
+  const rememberedRate = currency ? (keptRate ?? lastRate(ledger, currency.code, existing?.id)) : null;
+  const typedRate = currency && rateText !== '' ? rateFromText(rateText, currency.decimals) : null;
+  const typedHome = homeText !== '' ? parseCents(homeText) : null;
+  const rateInUse = rateText !== '' ? typedRate : rememberedRate;
+  const workedOutHome = currency && typedMinor && homeText === '' ? convertToHome(typedMinor, rateInUse) : null;
+  const homeCents = currency ? (homeText !== '' ? typedHome : workedOutHome) : typedMinor;
+  // The rate that follows from a typed S$ cost, for showing only.
+  const impliedRate =
+    currency && typedMinor && typedHome ? { homeCents: typedHome, foreignMinor: typedMinor } : null;
+  const currencyList = currencyChoices(ledger);
+
+  /** A key on the number pad. */
+  function typeAmount(key: PadKey) {
+    // An S$ cost was typed for the old amount. Keep its rate, not its total,
+    // so the S$ cost follows the new amount.
+    if (impliedRate) {
+      setKeptRate(impliedRate);
+      setHomeText('');
+    }
+    setAmountText((text) => pressKey(text, key, decimals));
+  }
+
+  /** A transfer has no other currency. Going to one starts the amount again in S$. */
+  function leaveCurrency() {
+    if (!currencyCode) return;
+    setCurrencyCode(null);
+    setChoosingCurrency(false);
+    setHomeText('');
+    setRateText('');
+    setKeptRate(null);
+    setAmountText('');
+  }
+
+  function pickCurrency(code: string | null) {
+    const next = currencyOf(code);
+    setCurrencyCode(next?.code ?? null);
+    setChoosingCurrency(false);
+    // A rate or an S$ cost belongs to one currency. Start clean for the new one.
+    setHomeText('');
+    setRateText('');
+    setKeptRate(null);
+    // Yen, won and dong have no cents: "12.50" becomes "12".
+    if ((next?.decimals ?? 2) === 0) setAmountText((text) => text.split('.')[0]);
+    setProblem(null);
+  }
+
+  // The S$ amount of the entry. Splits and labels below work on this one.
+  const amountCents = homeCents ?? 0;
   const typedShares = splitPeople.map((p) => ({
     personId: p.id,
     // An empty box means "split evenly". Text that is not an amount is caught on Save.
@@ -224,21 +318,30 @@ export default function AddScreen() {
     const holdsMoney = (a: { kind: string }) => a.kind === 'bank' || a.kind === 'cash';
     const into = from && holdsMoney(from) ? from.id : (accounts.find((a) => !a.archived && holdsMoney(a))?.id ?? null);
     const owed = balances.get(owesMost.id) ?? 0;
+    leaveCurrency();
     setKind('transfer');
     setAccountId(owesMost.id);
     setLeadAccountId(owesMost.id);
     setToAccountId(into);
     setLeadToAccountId(into);
-    if (amountText === '' && owed > 0) setAmountText(centsToInput(owed));
+    if ((amountText === '' || currencyCode) && owed > 0) setAmountText(centsToInput(owed));
     setProblem(null);
   }
 
   async function save() {
-    const cents = parseCents(amountText);
-    if (cents === null || cents === 0) {
+    if (typedMinor === null || typedMinor === 0) {
       setPadOpen(true); // bring the number pad back, since the amount is what is missing
       return setProblem('Enter an amount above zero.');
     }
+    if (currency) {
+      // Another currency: the S$ cost must be clear before anything is saved. The app never guesses it.
+      if (homeText !== '' && !typedHome) return setProblem('Enter the S$ cost as a number above zero, such as 28 or 28.50.');
+      if (rateText !== '' && !typedRate) return setProblem('Enter the rate as a number above zero, such as 112.4.');
+      if (!homeCents) {
+        return setProblem(`Type what this cost in S$, or a rate. Only the S$ amount counts in your budget.`);
+      }
+    }
+    const cents = homeCents ?? 0;
     if (!accountId) return setProblem('Choose an account.');
 
     let shares: Txn['shares'] = [];
@@ -259,8 +362,8 @@ export default function AddScreen() {
       bucketId,
       payee,
       note: existing?.note ?? '',
-      foreignCurrency: existing?.foreignCurrency ?? null,
-      foreignCents: existing?.foreignCents ?? null,
+      foreignCurrency: currency ? currency.code : null,
+      foreignCents: currency ? typedMinor : null,
       whose: whosePicked,
       shares,
       // The store decides whether a statement tick is kept. See store.tsx.
@@ -321,6 +424,7 @@ export default function AddScreen() {
             <Pressable
               key={option.value}
               onPress={() => {
+                if (option.value === 'transfer') leaveCurrency();
                 setKind(option.value);
                 setProblem(null);
               }}
@@ -330,16 +434,30 @@ export default function AddScreen() {
           ))}
         </View>
 
-        {/* Tapping the amount brings the number pad back. */}
-        <Pressable
-          onPress={() => setPadOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Change the amount">
-          <Text style={styles.amount} adjustsFontSizeToFit numberOfLines={1}>
-            <Text style={styles.amountSymbol}>{HOME_CURRENCY.symbol}</Text>
-            {amountText === '' ? '0' : amountText}
-          </Text>
-        </Pressable>
+        {/* The currency button, then the amount. Tapping the amount brings the number pad back. */}
+        <View style={styles.amountRow}>
+          {kind === 'transfer' ? null : (
+            <Pressable
+              onPress={() => setChoosingCurrency((showing) => !showing)}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Change the currency"
+              style={({ pressed }) => [styles.currencyButton, pressed && { opacity: 0.6 }]}>
+              <Text style={styles.currencyButtonText}>{currency?.code ?? HOME_CURRENCY.symbol}</Text>
+              <Ionicons name={choosingCurrency ? 'chevron-up' : 'chevron-down'} size={14} color={colors.muted} />
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => setPadOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Change the amount"
+            style={styles.amountPress}>
+            <Text style={styles.amount} adjustsFontSizeToFit numberOfLines={1}>
+              {kind === 'transfer' ? <Text style={styles.amountSymbol}>{HOME_CURRENCY.symbol}</Text> : null}
+              {amountText === '' ? '0' : amountText}
+            </Text>
+          </Pressable>
+        </View>
 
         {/* One line under the amount. The line is always there, even when it is
             empty, so nothing below it jumps under your finger when it changes.
@@ -362,6 +480,87 @@ export default function AddScreen() {
             <Text style={styles.amountHint}>Tap the amount to change it</Text>
           )}
         </View>
+
+        {/* The currencies to pick from. Shown only after a tap on the currency button. */}
+        {choosingCurrency && kind !== 'transfer' ? (
+          <ChipRow selectedIndex={currency ? currencyList.findIndex((c) => c.code === currency.code) + 1 : 0}>
+            <Chip label={`${HOME_CURRENCY.symbol} · home`} selected={!currency} onPress={() => pickCurrency(null)} />
+            {currencyList.map((c) => (
+              <Chip
+                key={c.code}
+                label={`${c.code} · ${c.name}`}
+                selected={c.code === currency?.code}
+                onPress={() => pickCurrency(c.code)}
+              />
+            ))}
+          </ChipRow>
+        ) : null}
+
+        {/* Paid in another currency: what it cost in S$. Either box will do.
+            A grey number is worked out for you. Type over it to change it. */}
+        {currency ? (
+          <View style={styles.fxBox}>
+            <View style={styles.fxRow}>
+              <View style={styles.fxField}>
+                <Text style={type.label}>Cost in {HOME_CURRENCY.symbol}</Text>
+                <TextInput
+                  value={homeText}
+                  onChangeText={(text) => {
+                    setHomeText(text);
+                    setRateText('');
+                    setKeptRate(null);
+                    setProblem(null);
+                  }}
+                  placeholder={workedOutHome ? centsToInput(workedOutHome) : '0.00'}
+                  placeholderTextColor={colors.muted}
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  maxLength={14}
+                  accessibilityLabel="Cost in home currency"
+                  style={styles.fxInput}
+                />
+              </View>
+              <View style={styles.fxField}>
+                <Text style={type.label}>
+                  {HOME_CURRENCY.symbol}1 = how many {currency.code}
+                </Text>
+                <TextInput
+                  value={rateText}
+                  onChangeText={(text) => {
+                    setRateText(text);
+                    setHomeText('');
+                    setKeptRate(null);
+                    setProblem(null);
+                  }}
+                  placeholder={
+                    impliedRate
+                      ? rateNumber(impliedRate, currency.code)
+                      : rememberedRate
+                        ? rateNumber(rememberedRate, currency.code)
+                        : 'Rate'
+                  }
+                  placeholderTextColor={colors.muted}
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  maxLength={14}
+                  accessibilityLabel="Exchange rate"
+                  style={styles.fxInput}
+                />
+              </View>
+            </View>
+            <Text style={type.small}>
+              {homeCents
+                ? `Counts as ${formatCents(homeCents)} in your budget.${
+                    homeText === '' && rateText === '' && rememberedRate
+                      ? ` That uses ${keptRate ? 'the same rate as before' : `the rate of your last ${currency.code} entry`} (${rateLabel(rememberedRate, currency.code)}). Type in either box to change it.`
+                      : impliedRate
+                        ? ` That is ${rateLabel(impliedRate, currency.code)}.`
+                        : ''
+                  }`
+                : `Type what it cost in ${HOME_CURRENCY.symbol}, or a rate. Only the ${HOME_CURRENCY.symbol} amount counts in your budget.`}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Everything below the amount. A touch anywhere in here means you have
             moved on from typing the amount, so the number pad steps aside.
@@ -547,6 +746,7 @@ export default function AddScreen() {
                       : `Your own share is ${formatCents(split.mineCents)}.`}{' '}
                     The whole bill leaves the bucket for now. Each share goes back into it when that person pays
                     you. A grey amount is worked out for you. Type over it to set that share yourself.
+                    {currency ? ` Shares are in ${HOME_CURRENCY.symbol}.` : ''}
                   </Text>
                 ) : (
                   <Text style={[type.small, { color: colors.red }]}>
@@ -607,7 +807,7 @@ export default function AddScreen() {
               <Text style={styles.padDoneText}>Done</Text>
               <Ionicons name="chevron-down" size={16} color={colors.green} />
             </Pressable>
-            <NumberPad onKey={(key) => setAmountText((text) => pressKey(text, key))} />
+            <NumberPad onKey={typeAmount} />
           </>
         ) : null}
         <Button label={existing ? 'Save changes' : 'Save'} onPress={() => run(save)} disabled={busy} />
@@ -627,6 +827,21 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'], paddingVertical: space.xs,
   },
   amountSymbol: { fontFamily: font.semibold, fontSize: 24, color: colors.muted },
+  // The currency button sits left of the amount. Both are centred as one group.
+  amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  amountPress: { flexShrink: 1 },
+  currencyButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 2, height: 32, paddingHorizontal: 10,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card,
+  },
+  currencyButtonText: { fontFamily: font.semibold, fontSize: 15, color: colors.ink },
+  fxBox: { gap: space.sm },
+  fxRow: { flexDirection: 'row', gap: space.sm },
+  fxField: { flex: 1, gap: 4 },
+  fxInput: {
+    height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card,
+    paddingHorizontal: space.md, fontFamily: font.medium, fontSize: 16, color: colors.ink,
+  },
   amountHint: { fontFamily: font.regular, fontSize: 12, color: colors.muted, textAlign: 'center' },
   // A fixed height, and pulled up a little so it sits close under the amount.
   underAmount: { height: 22, alignItems: 'center', justifyContent: 'center', marginTop: -space.md },

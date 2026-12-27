@@ -22,6 +22,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Card, Divider, Label, Notice, Page, Scroll, TopBar } from '@/components/ui';
 import { accountIdForLast4, readAlert } from '@/engine/alerts';
+import { currencyOf } from '@/engine/currency';
 import { dateLabel } from '@/engine/dates';
 import { centsToInput, formatCents } from '@/engine/money';
 import { useStore } from '@/store/store';
@@ -60,6 +61,10 @@ export default function AlertScreen() {
         from: 'alert',
         type: reading.direction === 'in' ? 'income' : 'expense',
         ...(reading.cents ? { amount: centsToInput(reading.cents) } : {}),
+        // Another currency: Add opens on that currency with its amount. The S$ cost is checked there.
+        ...(reading.foreignCode && reading.foreignNumber && currencyOf(reading.foreignCode)
+          ? { currency: reading.foreignCode, foreignAmount: reading.foreignNumber }
+          : {}),
         ...(reading.payee ? { payee: reading.payee } : {}),
         ...(reading.date ? { date: reading.date } : {}),
         ...(accountId ? { accountId } : {}),
@@ -134,7 +139,9 @@ export default function AlertScreen() {
 
         {reading && reading.cents === null ? (
           <Notice>
-            This alert is in another currency. The app does not convert it. Type the S$ amount on the next screen.
+            {currencyOf(reading.foreignCode)
+              ? 'This alert is in another currency. On the next screen, type what it cost in S$ or a rate. If you have an earlier entry in that currency, its rate is offered.'
+              : 'This alert is in a currency the app does not know. Type the S$ amount on the next screen.'}
           </Notice>
         ) : null}
 

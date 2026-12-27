@@ -8,7 +8,8 @@ const read = (text: string) => readAlert(text, today);
 describe('readAlert: money out', () => {
   it('reads a card charge with the shop, the date and the card', () => {
     expect(read('SGD 12.50 was charged to your card ending 1234 at KOPI PLACE on 24 Dec. Call us if this was not you.')).toEqual({
-      direction: 'out', cents: 1250, foreignText: null, payee: 'KOPI PLACE', date: '2026-12-24', last4: '1234',
+      direction: 'out', cents: 1250, foreignText: null, foreignCode: null, foreignNumber: null,
+      payee: 'KOPI PLACE', date: '2026-12-24', last4: '1234',
     });
   });
 
@@ -68,6 +69,9 @@ describe('readAlert: what it will not guess', () => {
       cents: null, foreignText: 'USD 25.00', payee: 'STREAMING CO',
     });
     expect(read('Card txn of JPY 1,200 at RAMEN SHOP')).toMatchObject({ cents: null, foreignText: 'JPY 1,200' });
+    // The same amount in two parts, ready for the Add screen. Commas are taken out of the number.
+    expect(read('Card txn of JPY 1,200 at RAMEN SHOP')).toMatchObject({ foreignCode: 'JPY', foreignNumber: '1200' });
+    expect(read('SGD 12.50 was charged at KOPI PLACE')).toMatchObject({ foreignCode: null, foreignNumber: null });
   });
 
   it('returns null when there is no amount at all', () => {
