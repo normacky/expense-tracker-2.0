@@ -40,7 +40,7 @@ import {
   convertToHome, currencyChoices, currencyOf, lastRate, minorToInput, parseMinor, rateFromText, rateLabel, rateNumber,
   type Rate,
 } from '@/engine/currency';
-import { addDays, dayLabel, isValidDate } from '@/engine/dates';
+import { addDays, dateLabel, dayLabel, isValidDate } from '@/engine/dates';
 import { pressKey, type PadKey } from '@/engine/keypad';
 import { centsToInput, formatCents, HOME_CURRENCY, parseCents } from '@/engine/money';
 import { pastPayees, type PastPayee } from '@/engine/payees';
@@ -48,6 +48,8 @@ import { transferNeedsBucket } from '@/engine/rules';
 import { splitBill } from '@/engine/split';
 import { isInBudget, isPerson, type Ledger, type Txn, type TxnType, type Whose } from '@/engine/types';
 import { WHOSE_CHOICES, whoseOf } from '@/engine/whose';
+import { RATE_SOURCE } from '@/online/rates';
+import { useDayRate } from '@/online/use-day-rate';
 import { newId, useStore } from '@/store/store';
 import { colors } from '@/theme/colors';
 import { font, radius, space, type } from '@/theme/type';
@@ -230,8 +232,28 @@ export default function AddScreen() {
   const typedMinor = parseMinor(amountText, decimals);
   // For another currency, the S$ cost comes from the first of these that is there:
   // 1. the S$ cost you typed, 2. a rate you typed, 3. the rate this entry had
-  // before you changed its amount, 4. the rate of your last entry in that currency.
-  const rememberedRate = currency ? (keptRate ?? lastRate(ledger, currency.code, existing?.id)) : null;
+  // before you changed its amount, 4. that day's rate, looked up online,
+  // 5. the rate of your last entry in that currency.
+  // The lookup is only a help. With no internet it gives nothing and 5 is used.
+  // It is not asked for at all once you have typed a cost or a rate yourself.
+  const rateDay = date > today ? today : date;
+  const dayRate = useDayRate(
+    currency?.code ?? null,
+    rateDay,
+    currency?.decimals ?? 2,
+    homeText === '' && rateText === '' && !keptRate
+  );
+  const rememberedRate = currency
+    ? (keptRate ?? dayRate.found?.rate ?? lastRate(ledger, currency.code, existing?.id))
+    : null;
+  // Where the rate in use came from, to say so under the boxes.
+  const rateFrom: 'before' | 'online' | 'last' | null = !rememberedRate
+    ? null
+    : keptRate
+      ? 'before'
+      : dayRate.found
+        ? 'online'
+        : 'last';
   const typedRate = currency && rateText !== '' ? rateFromText(rateText, currency.decimals) : null;
   const typedHome = homeText !== '' ? parseCents(homeText) : null;
   const rateInUse = rateText !== '' ? typedRate : rememberedRate;
@@ -548,16 +570,29 @@ export default function AddScreen() {
                 />
               </View>
             </View>
-            <Text style={type.small}>
+            {/* This line has room for three lines of text whatever it says. The
+                day's rate arrives a moment after the currency is picked, and
+                nothing below may move under a finger when it does. */}
+            <Text style={[type.small, styles.fxHint]}>
               {homeCents
                 ? `Counts as ${formatCents(homeCents)} in your budget.${
                     homeText === '' && rateText === '' && rememberedRate
-                      ? ` That uses ${keptRate ? 'the same rate as before' : `the rate of your last ${currency.code} entry`} (${rateLabel(rememberedRate, currency.code)}). Type in either box to change it.`
+                      ? ` That uses ${
+                          rateFrom === 'before'
+                            ? 'the same rate as before'
+                            : rateFrom === 'online' && dayRate.found
+                              ? `the rate for ${dateLabel(dayRate.found.date)} from ${RATE_SOURCE}`
+                              : `the rate of your last ${currency.code} entry`
+                        } (${rateLabel(rememberedRate, currency.code)}). Type in either box to change it.`
                       : impliedRate
                         ? ` That is ${rateLabel(impliedRate, currency.code)}.`
                         : ''
                   }`
-                : `Type what it cost in ${HOME_CURRENCY.symbol}, or a rate. Only the ${HOME_CURRENCY.symbol} amount counts in your budget.`}
+                : rememberedRate && rateFrom === 'online' && dayRate.found
+                  ? `${rateLabel(rememberedRate, currency.code)} on ${dateLabel(dayRate.found.date)}, from ${RATE_SOURCE}. Enter the amount, or type what it cost in ${HOME_CURRENCY.symbol}.`
+                  : `Type what it cost in ${HOME_CURRENCY.symbol}, or a rate. Only the ${HOME_CURRENCY.symbol} amount counts in your budget.${
+                      dayRate.failed && !rememberedRate ? ' The day’s rate could not be looked up.' : ''
+                    }`}
             </Text>
           </View>
         ) : null}
@@ -836,6 +871,8 @@ const styles = StyleSheet.create({
   },
   currencyButtonText: { fontFamily: font.semibold, fontSize: 15, color: colors.ink },
   fxBox: { gap: space.sm },
+  // Three lines of small text (18 each), always. See the note where it is used.
+  fxHint: { minHeight: 54 },
   fxRow: { flexDirection: 'row', gap: space.sm },
   fxField: { flex: 1, gap: 4 },
   fxInput: {

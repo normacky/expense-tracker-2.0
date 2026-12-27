@@ -45,14 +45,29 @@ basis in order to accommodate overseas spending."
 - `amountCents` is ALWAYS the home (S$) amount. Every sum uses it and nothing
   else. `foreignCurrency` and `foreignCents` are an optional pair kept beside
   it. `foreignCents` is in the currency's smallest unit (whole yen for JPY).
-- **The S$ cost is never guessed in secret.** It comes from the S$ cost typed,
-  or a rate typed, or the rate of the last entry in that currency, and it is
-  shown before Save. With none of these, Save is refused.
+- **The S$ cost is never guessed in secret.** It comes from the first of
+  these that is there: the S$ cost typed, a rate typed, the entry's own rate
+  from before its amount was changed, that day's rate looked up online, the
+  rate of the last entry in that currency. It is shown before Save, with
+  where the rate came from. With none of these, Save is refused.
 - **Convert with `convertToHome` only.** It uses BigInt, so large amounts stay
   exact. Never multiply by a decimal rate.
 - **The rate is not stored.** It is the two amounts of an entry.
-- **The app does not fetch exchange rates.** The owner has not been asked
-  about using an outside rate service. Do not add one without his yes.
+- **The app looks up the day's rate from Frankfurter** (frankfurter.dev).
+  The owner said yes to this on 27 Dec 2026 ("Yes, add it"). He was told it
+  needs no account and would not get his amounts. Keep to that:
+  - `src/online/rates.ts` is the ONLY file that goes online. `rateRequestUrl`
+    builds the address: two currency codes and a date. A test pins that.
+    Never add the amount, the payee or anything about the user to it.
+  - What comes back is checked by `readRateAnswer`: right currencies, a date
+    not after the one asked for and not more than 10 days before, a plain
+    number above zero. Anything else counts as no rate.
+  - **What is typed always wins**, and the lookup is not even asked for once
+    a cost or a rate is typed, or when a saved entry is opened.
+  - **It must never get in the way.** No internet means no rate, quietly, and
+    the screen works as before. Nothing may move under a finger when a slow
+    answer arrives: the hint line under the boxes has a fixed height.
+  - No other outside service has his yes. Ask before adding one.
 - Only currencies with 0 or 2 digits after the dot are in `CURRENCIES`.
   Adding one with 3 needs the number pad, `parseMinor` and the tests changed.
 - A transfer is always in S$. `tidyTxn` clears the pair on a transfer.

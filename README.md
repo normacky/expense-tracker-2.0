@@ -213,13 +213,15 @@ For spending abroad. Each expense or income can be in its own currency.
 1. On **+**, tap the small **S$** button beside the amount and pick a
    currency, such as **JPY**. The ones you used last come first.
 2. Type what you paid there, such as 3200.
-3. Say what it cost in S$. Either box will do:
+3. The app looks up that day's exchange rate and works the S$ cost out for
+   you. The number shows in grey, and a line under it says which day's rate
+   it used.
+4. To use your own number, type in either box. What you type always wins:
    - **Cost in S$**: what your bank or card charged. This is the exact one.
    - **S$1 = how many JPY**: a rate, such as 112.4. Handy for cash you
      changed at a known rate.
-4. Next time you use that currency, the app works the S$ cost out from the
-   rate of your last entry in it. The number shows in grey. Type over it to
-   change it.
+5. With no internet, the app uses the rate of your last entry in that
+   currency. If you have none, it asks you to type the S$ cost or a rate.
 
 What to know:
 
@@ -231,7 +233,17 @@ What to know:
 - **When the card statement arrives, fix the S$ cost.** Open the entry and
   type what the bank really charged. If you change the amount paid instead,
   the S$ cost follows at the same rate.
-- **There is no live exchange rate.** The app does not go online for one.
+- **The looked-up rate is the day's market rate.** Your card's own rate
+  will differ a little. For the exact cost, type the S$ amount from your
+  statement.
+- **What the lookup sends.** It asks a free service called Frankfurter
+  (frankfurter.dev) for one rate. The request holds the currency's
+  three-letter code and the date, and nothing else. Not the amount, not the
+  shop, nothing about you. The service needs no account. It covers all 29
+  currencies in the app. This is the only thing the app goes online for, and
+  it is all in one file: `src/online/rates.ts`.
+- Markets are closed at weekends. For a Saturday or Sunday the rate is
+  Friday's, and the screen says so.
 - A split of a bill abroad is shared out in S$.
 - A transfer is always in S$. Accounts are all kept in S$.
 - Yen, won and dong have no cents, so the dot key does nothing for them.
@@ -287,6 +299,7 @@ Everything that matters is in `src/`.
 | Folder | What is in it |
 | --- | --- |
 | `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. |
+| `src/online` | **The only code that goes online.** `rates.ts` looks up a day's exchange rate. It sends a currency code and a date, and nothing else. |
 | `src/pdf` | The small pieces around the PDF reader: `extract-text.ts` asks it for a PDF's text, `from-web-view.ts` checks what comes back, and the made-up sample PDFs for the tests. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
 | `src/store` | **The link** between screens and storage. Screens read data from here and send changes here. |
@@ -370,7 +383,6 @@ PDFs too. No real statement, account number or bank message is in this repo.
 
 ## Not built yet
 
-- A live exchange rate (you type the S$ cost or a rate)
 - Accounts held in another currency, and transfers in one
 - Currencies with three digits after the dot, such as the Kuwaiti dinar
 - Live prices for investments, and net worth over time
