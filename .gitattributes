@@ -1,0 +1,10 @@
+# How Git treats a few kinds of file. Mostly this matters on Windows, where
+# Git likes to rewrite the line endings of text files when it copies them in.
+
+# The PDF reader is a copy of someone else's files. They must stay exactly as
+# they were made, byte for byte, so their fingerprints in
+# vendor/pdfjs/README.md keep matching. "-text" means: never touch line endings.
+vendor/pdfjs/*.js -text
+
+# The sample PDFs for the tests are not text at all.
+*.pdf binary
