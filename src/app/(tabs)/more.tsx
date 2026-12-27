@@ -36,10 +36,11 @@ export default function MoreScreen() {
         <Card style={{ gap: space.sm }}>
           <Text style={type.heading}>Tools</Text>
           <Text style={type.body}>
-            Paste a payment alert from your bank and the app fills in the entry. Or open a statement and the app
-            checks your entries against it.
+            Paste a payment alert from your bank, or take a photo of a receipt, and the app fills in the entry. Or
+            open a statement and the app checks your entries against it.
           </Text>
           <Button kind="quiet" label="Read a bank alert" onPress={() => router.push('/alert')} />
+          <Button kind="quiet" label="Read a receipt photo" onPress={() => router.push('/receipt')} />
           <Button kind="quiet" label="Check a statement" onPress={() => router.push('/statement')} />
         </Card>
 

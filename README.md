@@ -56,12 +56,12 @@ Keep real records for the version you can install by itself (not built yet).
 | Screen | What it is for |
 | --- | --- |
 | **Plan** | One month at a time. Shows the money that has no job yet (**Left to assign**) and every bucket with what it has left. Tap a bucket to set money aside for it. |
-| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. It can be in another currency, for spending abroad. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
+| **+** | Add an expense, income, or a transfer. An expense can be split with other people and labelled mine or ours. It can be in another currency, for spending abroad. It can be filled in from a photo of a receipt. Places you have typed before show as buttons under **Where?**, so you tap instead of typing. |
 | **Activity** | Every entry, newest first. One search box covers every account. This month's own spending shows as Mine and Ours. Tap one to see only those. A green tick marks an entry seen on a statement. |
 | **Accounts** | Each account with its balance, and your net worth on top. **See how it changed** shows net worth by day and by month. An investment account shows what it is worth. People you split bills with are listed with what they owe you or you owe them. **Check a statement** is here too. Closed accounts are at the bottom and can be reopened. |
-| **More** | Two tools (**Read a bank alert**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
+| **More** | Three tools (**Read a bank alert**, **Read a receipt photo**, **Check a statement**), where the data lives, a self-check of the sums, example data, and a way to erase everything. |
 
-## The four newer features
+## The newer features, one by one
 
 ### Split bills and paybacks
 
@@ -284,6 +284,55 @@ What to know:
 - **To close an investment account**, move the money out, then update its
   value to 0.
 
+### Read a receipt photo
+
+1. On the **+** screen, under the amount, tap **or a receipt**. (It is also
+   under **More**, as **Read a receipt photo**.)
+2. Tap **Take a photo**, or **Choose a photo** for one you already have. An
+   invoice works the same way.
+3. The app shows what it read: the **shop**, the **date** and the **total**.
+4. Tap **Continue**. The Add screen opens with those filled in. **You** check
+   them against the receipt, pick a bucket and save. Nothing is saved before
+   that.
+
+What to know:
+
+- **The photo stays on the phone.** It is read by a text reader that comes
+  with the app. It is not sent anywhere, and it is not kept. This is free
+  and needs no account. It works with no internet.
+- **A photo is read with mistakes.** A 0 can come out as an 8, or a letter
+  can go missing. So the app never fills in a number it is unsure of
+  without saying so:
+  - It takes a total only from a line that **names** it, such as "Total",
+    "Grand Total" or "Amount Due". It never picks the biggest number: on a
+    cash receipt that is often the note you paid with.
+  - Under the total it says what backs it up: the lines add up to it, or it
+    shows twice, or nothing else confirms it.
+  - With no named total, it shows the amounts it found and asks which.
+  - A date such as 03/04/2026 can be 3 April or 4 March. It asks.
+- **A flat receipt in good light, filling the picture, reads best.** A
+  crumpled, faded or angled one may not read at all. The app then says so,
+  and you add the entry by hand.
+- **A receipt in another currency** opens **+** on that currency, when the
+  receipt prints the currency next to the total ("USD 12.50").
+- **A shop you have entered before** starts on the bucket you used last time.
+- **Tap "Show the text I read"** to see every line the reader made out.
+
+What it does not do: read handwriting, read other alphabets than English's,
+list each item on the receipt, or keep the photo with the entry.
+
+The reader is Tesseract, an open-source text reader. A copy is kept in
+`vendor/tesseract`. Like the PDF reader, it runs inside a small hidden web
+view. It normally downloads parts of itself from the internet. Here it
+cannot: the app hands it those parts from memory and refuses anything else
+(`src/ocr/read-photo.ts`). `vendor/tesseract/README.md` has the details.
+
+**It has not been run on a real phone yet**, and only on made-up receipt
+photos. The camera could not be tried at all: that needs a phone.
+
+Phones have a better text reader of their own, and it is free. Expo Go
+cannot reach it. It needs the app installed by itself, which is not built.
+
 ## The money rules, in plain words
 
 1. **Money that reaches an everyday account lands in "Left to assign".**
@@ -335,17 +384,19 @@ Everything that matters is in `src/`.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. `worth.ts` works out net worth for today and for any past day. |
+| `src/engine` | **The rules.** Plain maths with no screens and no database. `budget.ts` is the heart. `money.ts` handles amounts. `currency.ts` handles other currencies. `split.ts` splits a bill. `whose.ts` is the labels. `payees.ts` remembers places. `alerts.ts` reads a bank alert. `receipt.ts` picks the shop, the date and the total out of a receipt's text. `csv.ts` and `statement.ts` read and match a statement. `pdf-table.ts` rebuilds a PDF statement's table and checks that it adds up. `worth.ts` works out net worth for today and for any past day. |
 | `src/online` | **The only code that goes online.** `rates.ts` looks up a day's exchange rate. It sends a currency code and a date, and nothing else. |
 | `src/pdf` | The small pieces around the PDF reader: `extract-text.ts` asks it for a PDF's text, `from-web-view.ts` checks what comes back, and the made-up sample PDFs for the tests. |
+| `src/ocr` | The small pieces around the photo reader: `read-photo.ts` asks it for a photo's text and keeps it offline, `from-web-view.ts` checks what comes back. |
 | `src/db` | **The storage.** `schema.ts` lists the tables. `repo.ts` reads and writes them. |
 | `src/store` | **The link** between screens and storage. Screens read data from here and send changes here. |
 | `src/app` | **The screens.** Each file is one screen. The folder layout is the app's navigation. |
-| `src/components` | Pieces shared by many screens: buttons, cards, the number pad. `pdf-reader.tsx` is the hidden PDF reader. |
+| `src/components` | Pieces shared by many screens: buttons, cards, the number pad. `pdf-reader.tsx` is the hidden PDF reader. `receipt-reader.tsx` is the hidden photo reader. |
 | `src/theme` | Colours, text styles and spacing, each defined once. |
 
-One folder sits outside `src/`: `vendor/pdfjs` holds PDF.js, the PDF reader,
-copied in unchanged.
+One folder sits outside `src/`: `vendor`. `vendor/pdfjs` holds PDF.js, the
+PDF reader, copied in unchanged. `vendor/tesseract` holds Tesseract, the
+photo reader. Each has a README that says where the files come from.
 
 Every file starts with a short note saying what it does and why.
 
@@ -398,8 +449,13 @@ Every file starts with a short note saying what it does and why.
   Net worth for any past day is worked out again from the facts
   (`worth.ts`). There is no nightly snapshot that could be missed on a day
   the app stayed closed.
-- **Reading never saves.** An alert or a statement line only fills in the Add
-  screen. A guess about money becomes a fact only when you tap Save.
+- **Reading never saves.** An alert, a statement line or a receipt photo
+  only fills in the Add screen. A guess about money becomes a fact only when
+  you tap Save.
+- **Receipts are read on the phone, for free, rather than by a paid
+  service.** A paid service reads better. But it needs an account, a secret
+  key, a small server to keep that key off the phone, and it means sending
+  each photo away. Those are the owner's choices to make, not the app's.
 - **A statement tick remembers the line's date.** That is how one entry can
   never vouch for two different lines.
 - **New storage only adds, never rebuilds.** The second storage step adds
@@ -409,7 +465,7 @@ Every file starts with a short note saying what it does and why.
 ## Checks
 
 ```
-npm test            # 415 automatic checks of the rules and the storage
+npm test            # 467 automatic checks of the rules and the storage
 npm run typecheck   # looks for mistakes in the code without running it
 ```
 
@@ -420,8 +476,8 @@ neither side. It runs in the tests on 200 random sets of data, split bills
 and paybacks included, at the end of several months each. The app also shows
 it live under **More**.
 
-The sample bank alerts and statements in the tests are made up, the sample
-PDFs too. No real statement, account number or bank message is in this repo.
+The sample bank alerts, statements and receipts in the tests are made up,
+the sample PDFs too. No real statement, account number or bank message is in this repo.
 
 ## Not built yet
 
@@ -431,7 +487,10 @@ PDFs too. No real statement, account number or bank message is in this repo.
   investment account is worth. Which price service to use is the owner's
   choice, because the free ones do not cover everything
 - A list of holdings: how many shares or coins of what
-- Reading receipt photos
+- Reading receipts with the phone's own text reader (better, and free, but
+  it needs the installed app)
+- Reading handwriting, or receipts in other alphabets than English's
+- Keeping a receipt's photo with its entry, or listing its items
 - Backup, or using the same data on two devices
 - Moving money straight from one bucket to another
 - Changing the order of buckets

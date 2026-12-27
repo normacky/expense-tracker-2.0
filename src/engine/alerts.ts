@@ -45,13 +45,16 @@ const CURRENCIES: [pattern: string, code: string][] = [
   ['\\$', 'SGD'],
 ];
 const CURRENCY = CURRENCIES.map(([pattern]) => pattern).join('|');
+/** The same list as one pattern, for other readers of money text (a receipt is read with it too). */
+export const CURRENCY_PATTERN = CURRENCY;
 // "12", "12.5", "12.50" or "1,234.50". A comma only counts between groups of three digits.
 const NUMBER = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
 
 /** An alert longer than this is cut. No bank alert is this long, and it keeps reading fast. */
 const MAX_ALERT_LENGTH = 2000;
 
-function currencyCode(written: string): string {
+/** "S$" and "SGD" are both SGD, "RM" is MYR, and so on. */
+export function currencyCode(written: string): string {
   const found = CURRENCIES.find(([pattern]) => new RegExp(`^(?:${pattern})$`, 'i').test(written));
   return found?.[1] ?? written.toUpperCase();
 }

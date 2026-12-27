@@ -148,6 +148,66 @@ The owner agreed to PDFs in the statement check on 27 Dec 2026.
   its size (`styles.hidden` in `statement.tsx`) and the 90 second wait.
 - Not built: PDFs locked with a password, and scanned PDFs (those need OCR).
 
+## Receipt photos (added 27 Dec 2026)
+
+The owner's words: "Ability to extract details from photos of receipts or
+invoices taken".
+
+- **Read on the phone, for free, in Expo Go.** The reader is Tesseract.js
+  7.0.0, a copy in `vendor/tesseract`. The owner was NOT asked to pick a paid
+  service, and none is built in. No photo leaves the phone.
+- **What was checked on 27 Dec 2026, so nobody has to check again:** Expo Go
+  has nothing that returns the text of a picture. The phone's own readers
+  (Google ML Kit on Android, Apple Vision on iPhone) are free and better,
+  but need the installed app, and the owner said "not yet" to that. Paid
+  services (Google, Amazon, Microsoft, or an AI model) cost well under a
+  cent a receipt, but need an account, a key, a small server to keep the key
+  off the phone, and the photo sent away. **Ask him before adding any.**
+- **The reader must never go online.** By default Tesseract.js downloads its
+  worker, its core and its language file from a public server. Here all
+  three are in `vendor/tesseract/embedded` as JSON and handed over from
+  memory. `workerPrelude` in `src/ocr/read-photo.ts` replaces the worker's
+  two ways of loading things, so only the two made-up names are served and
+  everything else is refused. **Those lines must stay.** Tests pin them.
+- **The reader only runs inside `components/receipt-reader.tsx`**, an Expo
+  DOM component (`'use dom'`), like the PDF reader. Only plain data crosses.
+  What comes back is checked by `checkPhotoText` before use.
+- **`src/engine/receipt.ts` picks out the shop, the date and the total.** It
+  only reads. Its rules:
+  - Money is a number with exactly two digits after the dot. A misread like
+    "12.560" is not money.
+  - **A total is only taken from a line that names it.** Never the biggest
+    number: on a cash receipt that is the note handed over.
+  - Two named totals that differ, or none, means the screen asks (`choices`).
+  - A date that reads two ways (03/04/2026) means the screen asks
+    (`otherDate`). A date after today is dropped.
+  - Another currency only counts when it is written next to the amount.
+- **Reading never saves.** The screen (`app/receipt.tsx`) hands what was read
+  to the Add screen through the address, like a bank alert does. Add checks
+  every value again. The photo is not stored anywhere.
+- **A new photo clears the last reading**, even when the new one fails. An
+  old receipt's numbers must never sit under a new photo's message.
+- **Three quirks of Tesseract.js 7.0.0**, each handled in `readPhoto`:
+  handing it the language file as data fails, so the file is served through
+  the replaced `fetch`; a failed start never finishes, so `errorHandler`
+  ends the wait; and the core's name must end in "js".
+- The vendor files have fingerprints in `vendor/tesseract/README.md`, and
+  `src/ocr/__tests__/vendor.test.ts` checks them on every run. To update the
+  reader, run `vendor/tesseract/make-embedded.mjs` and change both.
+- **`expo-image-picker` was added for this** (camera and photo library). It
+  is part of Expo Go. It is the only new package. Anyone updating a copy of
+  the app must run `npm install` once.
+- Tests use the reader's real output for **made-up** receipt photos, typed
+  into the tests as text. No real receipt goes in the repo.
+- **Not checked on a real phone** when this was written, and not on a real
+  receipt. The reader's page was run by itself in a desktop browser, in its
+  built form and in the form Expo Go loads. **The camera path was never
+  run.** If reading fails on a phone, look at the hidden web view first: its
+  size (`styles.hidden` in `receipt.tsx`), the 120 second wait, and how much
+  memory the 8 MB reader page needs on an older phone.
+- Not built: handwriting, other alphabets, the items on a receipt, keeping
+  the photo, a photo turned on its side.
+
 ## Rules that protect the money (non-negotiable)
 
 - **Whole cents everywhere.** Read typed amounts with `parseCents` (it works
@@ -171,7 +231,7 @@ The owner agreed to PDFs in the statement check on 27 Dec 2026.
   one. Removing twice must change nothing (there is a test for it).
 - **No entry before an account's start day.** The opening balance already
   includes those days. `checkTxn` refuses it and says why.
-- **Reading never saves.** `alerts.ts` and `statement.ts` only read. What
+- **Reading never saves.** `alerts.ts`, `statement.ts` and `receipt.ts` only read. What
   they find goes to the Add screen as a suggestion. The tested save path does
   the writing, after the owner taps Save.
 - **A file cannot always say what it means.** A date such as 03/04/2026 and

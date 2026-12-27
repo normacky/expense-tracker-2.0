@@ -433,10 +433,11 @@ export default function AddScreen() {
       <TopBar title={existing ? 'Edit entry' : 'Add'} onClose={() => router.back()} />
 
       <Scroll style={styles.content}>
-        {cameFrom === 'alert' || cameFrom === 'statement' ? (
+        {cameFrom === 'alert' || cameFrom === 'statement' || cameFrom === 'receipt' ? (
           <Notice>
-            Filled in from {cameFrom === 'alert' ? 'a bank alert' : 'your statement'}. Check it, then save. Nothing is
-            saved until you do.
+            Filled in from{' '}
+            {cameFrom === 'alert' ? 'a bank alert' : cameFrom === 'receipt' ? 'a photo of a receipt' : 'your statement'}.
+            Check it, then save. Nothing is saved until you do.
           </Notice>
         ) : null}
 
@@ -483,21 +484,32 @@ export default function AddScreen() {
 
         {/* One line under the amount. The line is always there, even when it is
             empty, so nothing below it jumps under your finger when it changes.
-            - Before anything is typed: the link to fill the entry in from a bank
-              alert. (It used to be an icon in the top corner, where Expo Go's own
-              round tools button covers it.)
+            - Before anything is typed: the links to fill the entry in from a bank
+              alert or from a photo of a receipt. (The first used to be an icon in
+              the top corner, where Expo Go's own round tools button covers it.)
             - With the number pad put away: how to get it back. */}
         <View style={styles.underAmount}>
-          {!existing && cameFrom !== 'alert' && amountText === '' ? (
-            <Pressable
-              onPress={() => router.replace('/alert')}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Read a bank alert"
-              style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
-              <Ionicons name="clipboard-outline" size={16} color={colors.green} />
-              <Text style={styles.alertLinkText}>Fill in from a bank alert</Text>
-            </Pressable>
+          {!existing && cameFrom !== 'alert' && cameFrom !== 'receipt' && amountText === '' ? (
+            <View style={styles.fillLinks}>
+              <Pressable
+                onPress={() => router.replace('/alert')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Read a bank alert"
+                style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
+                <Ionicons name="clipboard-outline" size={16} color={colors.green} />
+                <Text style={styles.alertLinkText}>Fill in from a bank alert</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.replace('/receipt')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Read a receipt photo"
+                style={({ pressed }) => [styles.alertLink, pressed && { opacity: 0.6 }]}>
+                <Ionicons name="camera-outline" size={16} color={colors.green} />
+                <Text style={styles.alertLinkText}>or a receipt</Text>
+              </Pressable>
+            </View>
           ) : padOpen ? null : (
             <Text style={styles.amountHint}>Tap the amount to change it</Text>
           )}
@@ -886,6 +898,8 @@ const styles = StyleSheet.create({
   form: { gap: space.lg },
   hint: { paddingTop: space.sm },
   linkText: { fontFamily: font.semibold, color: colors.green },
+  // The two links sit side by side on the one line under the amount.
+  fillLinks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.lg },
   alertLink: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     alignSelf: 'center',

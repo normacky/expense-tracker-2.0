@@ -8,3 +8,7 @@ vendor/pdfjs/*.js -text
 
 # The sample PDFs for the tests are not text at all.
 *.pdf binary
+
+# The text reader for photos is a copy too. Same rule: never touch its bytes.
+vendor/tesseract/*.js -text
+vendor/tesseract/embedded/*.json -text

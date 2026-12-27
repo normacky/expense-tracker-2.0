@@ -49,6 +49,7 @@ export default function RootLayout() {
           <Stack.Screen name="bucket/[id]" />
           <Stack.Screen name="account/[id]" />
           <Stack.Screen name="alert" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="receipt" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="statement" />
           <Stack.Screen name="worth" />
           <Stack.Screen name="value/[accountId]" />
